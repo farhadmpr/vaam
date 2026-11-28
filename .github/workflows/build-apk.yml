@@ -22,6 +22,7 @@ jobs:
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
+          flutter-version: '3.44.1'
           channel: stable
           cache: true
 
@@ -43,13 +44,33 @@ jobs:
           echo "App version: $VERSION_NAME"
           echo "GitHub run number: $GITHUB_RUN_NUMBER"
 
-      - name: Build release APK
-        run: flutter build apk --release
-
-      - name: Rename APK
+      - name: Build universal APK
+        shell: bash
         run: |
+          flutter build apk --release
           cp build/app/outputs/flutter-apk/app-release.apk \
-          build/app/outputs/flutter-apk/vaam-${{ steps.version.outputs.version_name }}-build.${{ github.run_number }}.apk
+             build/universal.apk
+
+      - name: Build release APKs (split per ABI)
+        run: flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64
+
+      - name: Rename APKs
+        shell: bash
+        run: |
+          cd build/app/outputs/flutter-apk
+          VERSION="${{ steps.version.outputs.version_name }}"
+          BUILD="${{ github.run_number }}"
+
+          for abi in arm64-v8a armeabi-v7a; do
+            if [ -f "app-${abi}-release.apk" ]; then
+              mv "app-${abi}-release.apk" "vaam-${VERSION}-build.${BUILD}-${abi}.apk"
+            fi
+          done
+
+          cp "$GITHUB_WORKSPACE/build/universal.apk" \
+             "vaam-${VERSION}-build.${BUILD}-universal.apk"
+
+          ls -lh vaam-*.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v6
