@@ -46,6 +46,30 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
+  Future<void> _confirmMarkPaid(UnpaidInstallment item) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('ثبت پرداخت'),
+        content: Text(
+          'آیا می‌خواهید قسط «${item.loan.name}» بهعنوان پرداختشده ثبت شود؟',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('انصراف'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('ثبت پرداخت'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await _markPaid(item);
+  }
+
   Future<void> _markPaid(UnpaidInstallment item) async {
     final installmentId = item.installment.id!;
     await DatabaseService.instance.setInstallmentPaid(installmentId, true);
@@ -340,7 +364,7 @@ class _HomePageState extends State<HomePage> {
             color: Theme.of(context).colorScheme.primary,
             size: 28,
           ),
-          onPressed: () => _markPaid(item),
+          onPressed: () => _confirmMarkPaid(item),
         ),
       ),
     );
