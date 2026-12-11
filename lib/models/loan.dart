@@ -47,6 +47,10 @@ class Loan {
   /// دقیقه یادآوری اقساط این وام
   final int notifyMinute;
 
+  /// چند روز قبل از سررسید، نوتیفیکیشن نمایش داده شود
+  /// (۰: همان روز قسط، ۱: یک روز قبل از روز قسط)
+  final int notifyDaysBefore;
+
   final String? createdAt;
 
   const Loan({
@@ -64,6 +68,7 @@ class Loan {
     this.notifyEnabled = true,
     this.notifyHour = defaultNotifyHour,
     this.notifyMinute = defaultNotifyMinute,
+    this.notifyDaysBefore = 0,
     this.createdAt,
   });
 
@@ -72,15 +77,41 @@ class Loan {
   /// برچسب ساعت یادآوری این وام (مثل «۰۹:۳۰»)
   String get notifyTimeLabel => JalaliUtils.formatTime(notifyHour, notifyMinute);
 
+  /// برچسب روز یادآوری این وام («روز قسط» یا «یک روز قبل»)
+  String get notifyDayLabel {
+    if (notifyDaysBefore <= 0) return 'روز قسط';
+    if (notifyDaysBefore == 1) return 'یک روز قبل';
+    return '${JalaliUtils.toPersianDigits('$notifyDaysBefore')} روز قبل';
+  }
+
   /// لحظه ارسال یادآوری برای قسطی با سررسید [dueDate]:
-  /// روزِ سررسید در «ساعت یادآوری همین وام»
+  /// «روز سررسید منهای [notifyDaysBefore] روز» در ساعت یادآوری همین وام
   DateTime notifyTimeFor(DateTime dueDate) => DateTime(
         dueDate.year,
         dueDate.month,
-        dueDate.day,
+        dueDate.day - notifyDaysBefore,
         notifyHour,
         notifyMinute,
       );
+
+  /// لحظه مؤثر ارسال یادآوری با در نظر گرفتن زمان فعلی [now]
+  ///
+  /// اگر لحظه یادآوری (روزِ قبل) گذشته باشد، یادآوری به «روز سررسید در همان
+  /// ساعت» منتقل می‌شود؛ اگر آن هم گذشته باشد، نوتیفیکیشنی ارسال نمی‌شود
+  /// (خروجی null).
+  DateTime? notificationMoment(DateTime dueDate, DateTime now) {
+    final primary = notifyTimeFor(dueDate);
+    if (primary.isAfter(now)) return primary;
+    if (notifyDaysBefore <= 0) return null;
+    final fallback = DateTime(
+      dueDate.year,
+      dueDate.month,
+      dueDate.day,
+      notifyHour,
+      notifyMinute,
+    );
+    return fallback.isAfter(now) ? fallback : null;
+  }
 
   /// برچسب خوانا برای دوره تکرار (مثل «هر ۳ روز» یا «هر ماه»)
   String get repeatLabel {
@@ -114,6 +145,7 @@ class Loan {
       notifyEnabled: (map['notify_enabled'] as int?) != 0,
       notifyHour: (map['notify_hour'] as int?) ?? defaultNotifyHour,
       notifyMinute: (map['notify_minute'] as int?) ?? defaultNotifyMinute,
+      notifyDaysBefore: (map['notify_days_before'] as int?) ?? 0,
       createdAt: map['created_at'] as String?,
     );
   }
@@ -136,6 +168,7 @@ class Loan {
       'notify_enabled': notifyEnabled ? 1 : 0,
       'notify_hour': notifyHour.clamp(0, 23),
       'notify_minute': notifyMinute.clamp(0, 59),
+      'notify_days_before': notifyDaysBefore.clamp(0, 30),
       if (createdAt != null) 'created_at': createdAt,
     };
   }
@@ -157,6 +190,7 @@ class Loan {
     bool? notifyEnabled,
     int? notifyHour,
     int? notifyMinute,
+    int? notifyDaysBefore,
     String? createdAt,
   }) {
     return Loan(
@@ -176,6 +210,7 @@ class Loan {
       notifyEnabled: notifyEnabled ?? this.notifyEnabled,
       notifyHour: notifyHour ?? this.notifyHour,
       notifyMinute: notifyMinute ?? this.notifyMinute,
+      notifyDaysBefore: notifyDaysBefore ?? this.notifyDaysBefore,
       createdAt: createdAt ?? this.createdAt,
     );
   }

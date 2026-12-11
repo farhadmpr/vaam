@@ -171,14 +171,18 @@ class NotificationService {
       if (!item.loan.notifyEnabled) continue;
 
       final due = item.installment.dueDateTime;
-      // روز سررسید در ساعتی که کاربر برای همین وام تعیین کرده است
-      final notifyAt = item.loan.notifyTimeFor(due);
-      // سررسید گذشته در برنامه نمایش داده می‌شود و نوتیفیکیشن ندارد
-      if (!notifyAt.isAfter(now)) continue;
+      // لحظه یادآوری: روزِ تعیین‌شده (روز قسط / یک روز قبل) در ساعت همین وام.
+      // اگر لحظه «یک روز قبل» گذشته باشد، به روز سررسید منتقل می‌شود و اگر
+      // آن هم گذشته باشد نوتیفیکیشنی ساخته نمی‌شود (null).
+      final notifyAt = item.loan.notificationMoment(due, now);
+      if (notifyAt == null) continue;
       if (scheduled >= maxScheduled) break;
 
-      final body = StringBuffer('بانک ${item.loan.bank}')
-        ..write(' • سررسید: ${JalaliUtils.formatDateTime(due)}');
+      final body = StringBuffer('بانک ${item.loan.bank}');
+      if (item.loan.notifyDaysBefore > 0) {
+        body.write(' • یادآوری ${item.loan.notifyDayLabel}');
+      }
+      body.write(' • سررسید: ${JalaliUtils.formatDateTime(due)}');
       if (item.loan.amount != null) {
         body.write(
             ' • مبلغ: ${JalaliUtils.formatAmount(item.loan.amount!)} تومان');

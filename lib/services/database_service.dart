@@ -27,7 +27,7 @@ class DatabaseService {
   static final DatabaseService instance = DatabaseService._();
 
   static const String _dbName = 'vaam.db';
-  static const int _dbVersion = 3;
+  static const int _dbVersion = 4;
 
   Database? _db;
 
@@ -90,6 +90,7 @@ class DatabaseService {
             notify_enabled INTEGER NOT NULL DEFAULT 1,
             notify_hour INTEGER NOT NULL DEFAULT 9,
             notify_minute INTEGER NOT NULL DEFAULT 0,
+            notify_days_before INTEGER NOT NULL DEFAULT 0,
             created_at TEXT NOT NULL
           )
         ''');
@@ -138,6 +139,13 @@ class DatabaseService {
       await db.execute(
         'ALTER TABLE loans ADD COLUMN notify_minute '
         'INTEGER NOT NULL DEFAULT ${legacy.$2}',
+      );
+    }
+    if (oldVersion < 4) {
+      // روز نمایش یادآوری نسبت به روز سررسید (۰: روز قسط، ۱: یک روز قبل)
+      await db.execute(
+        'ALTER TABLE loans ADD COLUMN notify_days_before '
+        'INTEGER NOT NULL DEFAULT 0',
       );
     }
   }

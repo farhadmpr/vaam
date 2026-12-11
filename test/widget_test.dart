@@ -238,15 +238,19 @@ void main() {
     await tester.enterText(fields.at(1), 'بانک تست');
     await tester.enterText(fields.at(2), '2');
 
-    // پیش‌فرض: یادآوری فعال است و ساعت پیش‌فرض (۹:۰۰) نمایش داده می‌شود
+    // پیش‌فرض: یادآوری فعال است، روز «روز قسط» و ساعت پیش‌فرض (۹:۰۰)
     await scrollFormToBottom(tester);
     expect(find.text('نوتیفیکیشن یادآوری اقساط'), findsOneWidget);
+    expect(find.text('روز نمایش نوتیفیکیشن'), findsOneWidget);
+    expect(find.text('روز قسط'), findsOneWidget);
+    expect(find.text('یک روز قبل'), findsOneWidget);
     expect(find.text('ساعت نمایش نوتیفیکیشن'), findsOneWidget);
     expect(find.text('۰۹:۰۰'), findsOneWidget);
 
-    // خاموش کردن یادآوری: ردیف ساعت پنهان می‌شود
+    // خاموش کردن یادآوری: ردیف روز و ساعت پنهان می‌شود
     await tester.tap(find.text('نوتیفیکیشن یادآوری اقساط'));
     await tester.pumpAndSettle();
+    expect(find.text('روز نمایش نوتیفیکیشن'), findsNothing);
     expect(find.text('ساعت نمایش نوتیفیکیشن'), findsNothing);
 
     await tester.tap(find.text('ذخیره'));
@@ -255,6 +259,7 @@ void main() {
     final loans = await DatabaseService.instance.getLoans();
     final loan = loans.firstWhere((l) => l.name == 'وام با یادآوری');
     expect(loan.notifyEnabled, isFalse);
+    expect(loan.notifyDaysBefore, 0);
 
     // روشن کردن دوباره یادآوری و ثبت وام دوم
     await tester.tap(find.text('وام جدید'));
@@ -265,6 +270,17 @@ void main() {
     await tester.enterText(newFields.at(2), '1');
     await scrollFormToBottom(tester);
     expect(find.text('۰۹:۰۰'), findsOneWidget);
+
+    // انتخاب «یک روز قبل» برای وام دوم
+    await tester.ensureVisible(find.text('یک روز قبل'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('یک روز قبل'));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('نوتیفیکیشن در روز سررسید ارسال می‌شود'),
+      findsOneWidget,
+    );
+
     await tester.tap(find.text('ذخیره'));
     await tester.pumpAndSettle();
 
@@ -273,6 +289,8 @@ void main() {
     expect(second.notifyEnabled, isTrue);
     expect(second.notifyHour, Loan.defaultNotifyHour);
     expect(second.notifyMinute, Loan.defaultNotifyMinute);
+    expect(second.notifyDaysBefore, 1);
+    expect(second.notifyDayLabel, 'یک روز قبل');
   });
 
   testWidgets('settings page has no global notification time field', (

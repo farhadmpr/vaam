@@ -153,7 +153,7 @@ class _LoanDetailsPageState extends State<LoanDetailsPage> {
             _infoRow(
               'یادآوری نوتیفیکیشن',
               loan.notifyEnabled
-                  ? 'فعال — ساعت ${loan.notifyTimeLabel}'
+                  ? 'فعال — ${loan.notifyDayLabel}، ساعت ${loan.notifyTimeLabel}'
                   : 'غیرفعال',
             ),
             _infoRow(

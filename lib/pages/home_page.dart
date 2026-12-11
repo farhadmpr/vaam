@@ -52,7 +52,7 @@ class _HomePageState extends State<HomePage> {
       builder: (context) => AlertDialog(
         title: const Text('ثبت پرداخت'),
         content: Text(
-          'آیا می‌خواهید قسط «${item.loan.name}» بهعنوان پرداختشده ثبت شود؟',
+          'آیا می‌خواهید قسط «${item.loan.name}» به عنوان پرداخت شده ثبت شود؟',
         ),
         actions: [
           TextButton(
@@ -84,8 +84,10 @@ class _HomePageState extends State<HomePage> {
           action: SnackBarAction(
             label: 'برگرداندن',
             onPressed: () async {
-              await DatabaseService.instance
-                  .setInstallmentPaid(installmentId, false);
+              await DatabaseService.instance.setInstallmentPaid(
+                installmentId,
+                false,
+              );
               await NotificationService.instance.rescheduleAll();
               await _refresh();
             },
@@ -95,9 +97,9 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _openLoanForm([Loan? loan]) async {
-    final saved = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(builder: (_) => LoanFormPage(loan: loan)),
-    );
+    final saved = await Navigator.of(
+      context,
+    ).push<bool>(MaterialPageRoute(builder: (_) => LoanFormPage(loan: loan)));
     if (saved == true) await _refresh();
   }
 
@@ -109,16 +111,16 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _openLoans() async {
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute(builder: (_) => const LoansPage()),
-    );
+    await Navigator.of(
+      context,
+    ).push<void>(MaterialPageRoute(builder: (_) => const LoansPage()));
     await _refresh();
   }
 
   Future<void> _openSettings() async {
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute(builder: (_) => const SettingsPage()),
-    );
+    await Navigator.of(
+      context,
+    ).push<void>(MaterialPageRoute(builder: (_) => const SettingsPage()));
     await NotificationService.instance.rescheduleAll();
     await _refresh();
   }
@@ -130,10 +132,7 @@ class _HomePageState extends State<HomePage> {
       appBar: _buildAppBar(),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : RefreshIndicator(
-              onRefresh: _refresh,
-              child: _buildBody(filtered),
-            ),
+          : RefreshIndicator(onRefresh: _refresh, child: _buildBody(filtered)),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _openLoanForm(),
         icon: const Icon(Icons.add),
@@ -237,7 +236,9 @@ class _HomePageState extends State<HomePage> {
           ),
         ),
         const SizedBox(height: 8),
-        const Center(child: Text('برای ثبت وام جدید از دکمه پایین استفاده کنید')),
+        const Center(
+          child: Text('برای ثبت وام جدید از دکمه پایین استفاده کنید'),
+        ),
       ],
     );
   }
@@ -252,14 +253,13 @@ class _HomePageState extends State<HomePage> {
         .toList(growable: false);
   }
 
-
   Widget _buildList(List<UnpaidInstallment> filtered) {
     final overdueCount = filtered
-        .where((item) =>
-            JalaliUtils.daysFromToday(item.installment.dueDateTime) < 0)
+        .where(
+          (item) => JalaliUtils.daysFromToday(item.installment.dueDateTime) < 0,
+        )
         .length;
-    final visible =
-        filtered.take(SettingsService.instance.homeLimit).toList();
+    final visible = filtered.take(SettingsService.instance.homeLimit).toList();
     final hiddenCount = filtered.length - visible.length;
     return ListView.separated(
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
@@ -311,9 +311,12 @@ class _HomePageState extends State<HomePage> {
               children: [
                 Text('نزدیک‌ترین سررسید', style: theme.textTheme.bodySmall),
                 Text(
-                  JalaliUtils.formatDateTime(items.first.installment.dueDateTime),
-                  style: theme.textTheme.titleSmall
-                      ?.copyWith(fontWeight: FontWeight.bold),
+                  JalaliUtils.formatDateTime(
+                    items.first.installment.dueDateTime,
+                  ),
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ],
             ),
@@ -329,7 +332,11 @@ class _HomePageState extends State<HomePage> {
       children: [
         Text(
           value,
-          style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 20),
+          style: TextStyle(
+            color: color,
+            fontWeight: FontWeight.bold,
+            fontSize: 20,
+          ),
         ),
         Text(label, style: Theme.of(context).textTheme.bodySmall),
       ],
@@ -341,20 +348,27 @@ class _HomePageState extends State<HomePage> {
     final color = days < 0
         ? Theme.of(context).colorScheme.error
         : days == 0
-            ? Colors.orange.shade800
-            : Theme.of(context).colorScheme.primary;
+        ? Colors.orange.shade800
+        : Theme.of(context).colorScheme.primary;
     return Card(
       child: ListTile(
         onTap: () => _openLoanDetails(item.loan.id!),
         leading: _badge(days, color),
-        title: Text(item.loan.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+        title: Text(
+          item.loan.name,
+          style: const TextStyle(fontWeight: FontWeight.bold),
+        ),
         subtitle: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(item.loan.bank),
-            Text('سررسید: ${JalaliUtils.formatDateTime(item.installment.dueDateTime)}'),
+            Text(
+              'سررسید: ${JalaliUtils.formatDateTime(item.installment.dueDateTime)}',
+            ),
             if (item.loan.amount != null)
-              Text('مبلغ: ${JalaliUtils.formatAmount(item.loan.amount!)} تومان'),
+              Text(
+                'مبلغ: ${JalaliUtils.formatAmount(item.loan.amount!)} تومان',
+              ),
           ],
         ),
         trailing: IconButton(
@@ -398,8 +412,11 @@ class _HomePageState extends State<HomePage> {
           children: [
             Text(
               top,
-              style:
-                  TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 16),
+              style: TextStyle(
+                color: color,
+                fontWeight: FontWeight.bold,
+                fontSize: 16,
+              ),
             ),
             Text(bottom, style: TextStyle(color: color, fontSize: 10)),
           ],
@@ -407,5 +424,4 @@ class _HomePageState extends State<HomePage> {
       ),
     );
   }
-
 }

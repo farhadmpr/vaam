@@ -41,6 +41,7 @@ void main() {
         notifyEnabled: false,
         notifyHour: 20,
         notifyMinute: 15,
+        notifyDaysBefore: 1,
       ),
     );
     await DatabaseService.instance.createLoan(_loan('وام ب', count: 2));
@@ -81,6 +82,8 @@ void main() {
     expect(restoredLoanA.notifyEnabled, isFalse);
     expect(restoredLoanA.notifyHour, 20);
     expect(restoredLoanA.notifyMinute, 15);
+    expect(restoredLoanA.notifyDaysBefore, 1);
+    expect(restoredLoanA.notifyDayLabel, 'یک روز قبل');
     final restoredLoanB = loans.firstWhere((l) => l.name == 'وام ب');
     expect(restoredLoanB.notifyEnabled, isTrue);
     expect(restoredLoanB.notifyHour, Loan.defaultNotifyHour);

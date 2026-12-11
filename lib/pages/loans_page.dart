@@ -206,7 +206,7 @@ class _LoansPageState extends State<LoansPage> {
             const SizedBox(height: 4),
             Text(
               loan.notifyEnabled
-                  ? 'یادآوری: ساعت ${loan.notifyTimeLabel}'
+                  ? 'یادآوری: ${loan.notifyDayLabel} • ساعت ${loan.notifyTimeLabel}'
                   : 'یادآوری خاموش',
               style: Theme.of(context).textTheme.bodySmall,
             ),

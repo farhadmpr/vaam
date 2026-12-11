@@ -188,6 +188,7 @@ void main() {
     expect(loan!.notifyEnabled, isTrue);
     expect(loan.notifyHour, 21);
     expect(loan.notifyMinute, 30);
+    expect(loan.notifyDaysBefore, 0);
     expect(loan.notifyTimeLabel, '۲۱:۳۰');
 
     // لحظه یادآوری = روز سررسید در ساعتِ همین وام
@@ -213,6 +214,52 @@ void main() {
     expect(edited!.notifyHour, 8);
     expect(edited.notifyMinute, 5);
     expect(edited.notifyTimeLabel, '۰۸:۰۵');
+  });
+
+  test('notification day offset (one day before) is stored per loan', () async {
+    final id = await DatabaseService.instance.createLoan(
+      _loan('وام یادآوری یک روز قبل').copyWith(
+        notifyHour: 21,
+        notifyMinute: 30,
+        notifyDaysBefore: 1,
+      ),
+    );
+    final loan = await DatabaseService.instance.getLoan(id);
+    expect(loan!.notifyDaysBefore, 1);
+    expect(loan.notifyDayLabel, 'یک روز قبل');
+
+    final due = DateTime(2025, 9, 6);
+    // یادآوری یک روز قبل از سررسید در ساعت همان وام
+    expect(loan.notifyTimeFor(due), DateTime(2025, 9, 5, 21, 30));
+    // مرز ماه: یکم ماه → آخرین روز ماه قبل
+    expect(
+      loan.notifyTimeFor(DateTime(2025, 1, 1)),
+      DateTime(2024, 12, 31, 21, 30),
+    );
+
+    // اگر لحظه «یک روز قبل» گذشته باشد، به روز سررسید منتقل می‌شود
+    expect(
+      loan.notificationMoment(due, DateTime(2025, 9, 5, 22)),
+      DateTime(2025, 9, 6, 21, 30),
+    );
+    // اگر روز سررسید هم گذشته باشد، نوتیفیکیشنی ساخته نمی‌شود
+    expect(loan.notificationMoment(due, DateTime(2025, 9, 6, 22)), isNull);
+    // پیش از زمان یادآوری، همان لحظه «یک روز قبل» است
+    expect(
+      loan.notificationMoment(due, DateTime(2025, 9, 4, 8)),
+      DateTime(2025, 9, 5, 21, 30),
+    );
+
+    // وام «روز قسط»: فقط همان روز و بدون انتقال
+    final sameDay = loan.copyWith(notifyDaysBefore: 0);
+    expect(sameDay.notifyDayLabel, 'روز قسط');
+    expect(
+      sameDay.notificationMoment(due, DateTime(2025, 9, 6, 8)),
+      DateTime(2025, 9, 6, 21, 30),
+    );
+    expect(sameDay.notificationMoment(due, DateTime(2025, 9, 6, 22)), isNull);
+
+    await DatabaseService.instance.deleteLoan(id);
   });
 
   test('upgrade from v2 adds per-loan notification columns', () async {
@@ -286,6 +333,9 @@ void main() {
       expect(loan.notifyEnabled, isTrue);
       expect(loan.notifyHour, 21);
       expect(loan.notifyMinute, 30);
+      // ستون روز یادآوری با پیش‌فرض «روز قسط» اضافه می‌شود
+      expect(loan.notifyDaysBefore, 0);
+      expect(loan.notifyDayLabel, 'روز قسط');
       // واحد حذف‌شده «ساعت» به «روز» تبدیل می‌شود
       expect(loan.repeatUnit, RepeatUnit.day);
       expect(loan.repeatLabel, 'هر ۸ روز');

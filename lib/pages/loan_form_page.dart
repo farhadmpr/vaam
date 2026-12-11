@@ -37,6 +37,9 @@ class _LoanFormPageState extends State<LoanFormPage> {
   int _notifyHour = Loan.defaultNotifyHour;
   int _notifyMinute = Loan.defaultNotifyMinute;
 
+  /// روز نمایش یادآوری نسبت به روز سررسید (۰: روز قسط، ۱: یک روز قبل)
+  int _notifyDaysBefore = 0;
+
   /// وضعیت «کلید اصلی» نوتیفیکیشن‌ها در صفحه تنظیمات (فقط برای نمایش هشدار)
   bool _globalNotificationsEnabled = true;
 
@@ -65,6 +68,7 @@ class _LoanFormPageState extends State<LoanFormPage> {
       _notifyEnabled = loan.notifyEnabled;
       _notifyHour = loan.notifyHour;
       _notifyMinute = loan.notifyMinute;
+      _notifyDaysBefore = loan.notifyDaysBefore;
     } else {
       _startDate = Jalali.now();
     }
@@ -162,6 +166,7 @@ class _LoanFormPageState extends State<LoanFormPage> {
       notifyEnabled: _notifyEnabled,
       notifyHour: _notifyHour,
       notifyMinute: _notifyMinute,
+      notifyDaysBefore: _notifyDaysBefore,
       createdAt: widget.loan?.createdAt,
     );
 
@@ -366,7 +371,9 @@ class _LoanFormPageState extends State<LoanFormPage> {
                     title: const Text('نوتیفیکیشن یادآوری اقساط'),
                     subtitle: Text(
                       _notifyEnabled
-                          ? 'نمایش نوتیفیکیشن در روز سررسید هر قسط'
+                          ? (_notifyDaysBefore == 0
+                              ? 'نمایش نوتیفیکیشن در روز سررسید هر قسط'
+                              : 'نمایش نوتیفیکیشن یک روز قبل از سررسید هر قسط')
                           : 'برای اقساط این وام نوتیفیکیشنی ارسال نمی‌شود',
                     ),
                     value: _notifyEnabled,
@@ -374,6 +381,46 @@ class _LoanFormPageState extends State<LoanFormPage> {
                         setState(() => _notifyEnabled = value),
                   ),
                   if (_notifyEnabled) ...[
+                    const Divider(height: 1),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'روز نمایش نوتیفیکیشن',
+                            style: Theme.of(context).textTheme.bodyMedium,
+                          ),
+                          const SizedBox(height: 8),
+                          SegmentedButton<int>(
+                            segments: const [
+                              ButtonSegment(
+                                value: 0,
+                                label: Text('روز قسط'),
+                              ),
+                              ButtonSegment(
+                                value: 1,
+                                label: Text('یک روز قبل'),
+                              ),
+                            ],
+                            selected: {_notifyDaysBefore},
+                            showSelectedIcon: false,
+                            onSelectionChanged: (values) => setState(
+                              () => _notifyDaysBefore = values.first,
+                            ),
+                          ),
+                          if (_notifyDaysBefore > 0)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Text(
+                                'اگر زمان یادآوری «یک روز قبل» گذشته باشد، '
+                                'نوتیفیکیشن در روز سررسید ارسال می‌شود.',
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
                     const Divider(height: 1),
                     ListTile(
                       leading: const Icon(Icons.schedule),
