@@ -25,12 +25,6 @@ Future<void> main() async {
 
   runApp(const VaamApp());
 
-  // هشدار اقساط عقب‌افتاده هنگام شروع برنامه
-  final overdueCount = await DatabaseService.instance.countOverdue();
-  if (overdueCount > 0) {
-    await NotificationService.instance.showOverdueNotice(overdueCount);
-  }
-
   // اگر برنامه با لمس نوتیفیکیشن باز شده باشد، جزئیات وام نمایش داده می‌شود
   final launchLoanId = await NotificationService.instance.launchLoanId();
   if (launchLoanId != null) {

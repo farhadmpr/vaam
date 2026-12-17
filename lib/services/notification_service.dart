@@ -1,14 +1,31 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
+import '../models/installment.dart';
+import '../models/loan.dart';
 import '../utils/jalali_utils.dart';
 import 'database_service.dart';
 import 'settings_service.dart';
 
-/// سرویس نوتیفیکیشن: زمان‌بندی یادآوری سررسید اقساط
+/// سرویس نوتیفیکیشن: یادآوری سررسید اقساط پرداخت‌نشده
+///
+/// رفتار یادآوری‌ها:
+/// - لحظه یادآوری هر قسطِ پرداخت‌نشده «روز تعیین‌شده (روز قسط / چند روز قبل)
+///   در ساعت یادآوری همان وام» است.
+/// - تا پیش از آن لحظه، نوتیفیکیشن زمان‌بندی می‌شود؛ از آن لحظه به بعد
+///   نوتیفیکیشن به‌صورت نمایش‌داده‌شده در نوار وضعیت می‌ماند و هر روز در همان
+///   ساعت به‌صورت بی‌صدا دوباره پست می‌شود تا اگر کاربر آن را حذف کرد دوباره
+///   برگردد.
+/// - با باز شدن یا بازگشت به برنامه نیز نوتیفیکیشن‌های فعال دوباره پست
+///   می‌شوند (بی‌صدا).
+/// - نوتیفیکیشن فقط در سه حالت حذف می‌شود: پرداخت شدن قسط، حذف وام/قسط، یا
+///   تغییر زمان یادآوری/سررسید (که در این حالت در زمان جدید دوباره زمان‌بندی
+///   می‌شود). برای همین شناسه‌های مدیریت‌شده در SharedPreferences نگه‌داری
+///   می‌شوند تا حتی قسط‌های حذف‌شده هم قابل پاک‌سازی باشند.
 class NotificationService {
   NotificationService._();
 
@@ -27,6 +44,16 @@ class NotificationService {
   static const String _channelSilent = 'loan_reminders_silent';
 
   static const String _payloadPrefix = 'loan:';
+
+  /// شناسه نوتیفیکیشن‌های تحت مدیریت سرویس (زمان‌بندی‌شده یا نمایش‌داده‌شده)
+  static const String _managedIdsKey = 'notify_managed_ids';
+
+  /// شناسه قسط‌هایی که هشدار (صدا/لرزش) اولین نمایش آن‌ها در چرخه فعلی انجام
+  /// شده است؛ نمایش‌های بعدی بی‌صدا هستند.
+  static const String _alertedIdsKey = 'notify_alerted_ids';
+
+  /// سقف تعداد نوتیفیکیشن‌های هم‌زمان برای جلوگیری از فشار روی AlarmManager
+  static const int _maxNotifications = 100;
 
   /// ساخت payload برای باز کردن جزئیات وام پس از لمس نوتیفیکیشن
   static String loanPayload(int loanId) => '$_payloadPrefix$loanId';
@@ -80,61 +107,73 @@ class NotificationService {
     _initialized = true;
   }
 
-  AndroidNotificationDetails _androidDetails() {
+  /// توضیحات نوتیفیکیشن اندروید.
+  /// - [silent]: بدون صدا و لرزش (برای نمایش‌های مجدد و تکرار روزانه)
+  /// - [persistent]: با لمس نوتیفیکیشن حذف نشود و به‌روزرسانی‌ها بی‌صدا باشد
+  AndroidNotificationDetails _androidDetails({
+    bool silent = false,
+    bool persistent = false,
+  }) {
     const channelName = 'یادآوری اقساط وام';
     const channelDescription = 'نوتیفیکیشن سررسید اقساط وام‌های بانکی';
     const bigText = BigTextStyleInformation('');
 
-    switch (SettingsService.instance.notificationType) {
+    final type = silent
+        ? NotificationType.silent
+        : SettingsService.instance.notificationType;
+
+    final String channelId;
+    final bool playSound;
+    final bool enableVibration;
+    switch (type) {
       case NotificationType.sound:
-        return const AndroidNotificationDetails(
-          _channelSound,
-          channelName,
-          channelDescription: channelDescription,
-          importance: Importance.high,
-          priority: Priority.high,
-          playSound: true,
-          enableVibration: false,
-          styleInformation: bigText,
-        );
+        channelId = _channelSound;
+        playSound = true;
+        enableVibration = false;
       case NotificationType.vibration:
-        return const AndroidNotificationDetails(
-          _channelVibration,
-          channelName,
-          channelDescription: channelDescription,
-          importance: Importance.high,
-          priority: Priority.high,
-          playSound: false,
-          enableVibration: true,
-          styleInformation: bigText,
-        );
+        channelId = _channelVibration;
+        playSound = false;
+        enableVibration = true;
       case NotificationType.silent:
-        return const AndroidNotificationDetails(
-          _channelSilent,
-          channelName,
-          channelDescription: channelDescription,
-          importance: Importance.high,
-          priority: Priority.high,
-          playSound: false,
-          enableVibration: false,
-          styleInformation: bigText,
-        );
+        channelId = _channelSilent;
+        playSound = false;
+        enableVibration = false;
       case NotificationType.systemDefault:
-        return const AndroidNotificationDetails(
-          _channelDefault,
-          channelName,
-          channelDescription: channelDescription,
-          importance: Importance.high,
-          priority: Priority.high,
-          styleInformation: bigText,
-        );
+        channelId = _channelDefault;
+        playSound = true;
+        enableVibration = true;
     }
+
+    return AndroidNotificationDetails(
+      channelId,
+      channelName,
+      channelDescription: channelDescription,
+      importance: Importance.high,
+      priority: Priority.high,
+      playSound: playSound,
+      enableVibration: enableVibration,
+      styleInformation: bigText,
+      autoCancel: !persistent,
+      onlyAlertOnce: persistent,
+      ongoing: false,
+    );
   }
 
-  NotificationDetails get _details => NotificationDetails(
-        android: _androidDetails(),
-        iOS: const DarwinNotificationDetails(),
+  NotificationDetails _detailsFor({
+    bool silent = false,
+    bool persistent = false,
+  }) =>
+      NotificationDetails(
+        android: _androidDetails(silent: silent, persistent: persistent),
+        iOS: DarwinNotificationDetails(
+          presentSound: !silent,
+          presentBanner: true,
+          presentList: true,
+        ),
       );
+
+  /// توضیحات پیش‌فرض (برای نوتیفیکیشن آزمایشی)
+  NotificationDetails get _details => _detailsFor();
 
   Future<bool> get _canScheduleExact async {
     if (defaultTargetPlatform != TargetPlatform.android) return true;
@@ -145,69 +184,222 @@ class NotificationService {
     return can ?? false;
   }
 
-  /// زمان‌بندی مجدد تمام نوتیفیکیشن‌ها بر اساس اقساط پرداخت‌نشده و تنظیمات
+  Set<int> _readIds(SharedPreferences sp, String key) {
+    final raw = sp.getStringList(key) ?? const <String>[];
+    return raw.map(int.tryParse).whereType<int>().toSet();
+  }
+
+  Future<void> _writeIds(
+    SharedPreferences sp,
+    String key,
+    Set<int> ids,
+  ) async {
+    final sorted = ids.toList()..sort();
+    await sp.setStringList(key, sorted.map((id) => '$id').toList());
+  }
+
+  Future<void> _cancelIds(Iterable<int> ids) async {
+    for (final id in ids) {
+      try {
+        await _plugin.cancel(id: id);
+      } catch (_) {
+        // نادیده گرفتن خطای تک‌تک حذف‌ها
+      }
+    }
+  }
+
+  /// زمان تکرار بعدی (امروز یا فردا در ساعت یادآوری وام)
+  tz.TZDateTime _nextDailyMoment(Loan loan, DateTime now) {
+    final local = tz.TZDateTime.from(now, tz.local);
+    final todayAt = tz.TZDateTime(
+      tz.local,
+      local.year,
+      local.month,
+      local.day,
+      loan.notifyHour,
+      loan.notifyMinute,
+    );
+    if (todayAt.isAfter(local)) return todayAt;
+    return tz.TZDateTime(
+      tz.local,
+      local.year,
+      local.month,
+      local.day + 1,
+      loan.notifyHour,
+      loan.notifyMinute,
+    );
+  }
+
+  /// همگام‌سازی نوتیفیکیشن‌ها با وضعیت فعلی اقساط:
+  /// - اقساط پرداخت‌نشده‌ای که زمان یادآوری‌شان در آینده است زمان‌بندی
+  ///   می‌شوند (تکرار روزانه از همان لحظه تا زمان پرداخت).
+  /// - اقساطی که زمان یادآوری‌شان رسیده نمایش داده می‌شوند و روزانه بی‌صدا
+  ///   تکرار می‌شوند تا پرداخت شوند یا وام/زمانشان تغییر کند.
+  /// - نوتیفیکیشن قسط‌های پرداخت‌شده، حذف‌شده یا خاموش‌شده حذف می‌شود.
   ///
-  /// برای هر قسط پرداخت‌نشده‌ای که سررسید آن در آینده است، یک نوتیفیکیشن
-  /// در «روز سررسید + ساعت یادآوری همان وام» زمان‌بندی می‌شود. وام‌هایی که
-  /// یادآوری آن‌ها خاموش است (`Loan.notifyEnabled == false`) نوتیفیکیشنی
-  /// ندارند.
+  /// فراخوانی‌های هم‌زمان پشت سر هم اجرا می‌شوند تا وضعیت ذخیره‌شده خراب نشود.
   Future<void> rescheduleAll() async {
     if (!_initialized) return;
+    if (_rescheduling != null) {
+      _rescheduleQueued = true;
+      return _rescheduling!;
+    }
+    final run = _rescheduleLoop();
+    _rescheduling = run;
+    try {
+      await run;
+    } finally {
+      _rescheduling = null;
+    }
+  }
 
-    await _plugin.cancelAll();
+  Future<void>? _rescheduling;
+  bool _rescheduleQueued = false;
+
+  Future<void> _rescheduleLoop() async {
+    do {
+      _rescheduleQueued = false;
+      await _rescheduleOnce();
+    } while (_rescheduleQueued);
+  }
+
+  Future<void> _rescheduleOnce() async {
+    final sp = await SharedPreferences.getInstance();
+    final hasManaged = sp.containsKey(_managedIdsKey);
+    final previousManaged = _readIds(sp, _managedIdsKey);
+    final alerted = _readIds(sp, _alertedIdsKey);
+
+    // اولین اجرا پس از به‌روزرسانی: پاک‌سازی نوتیفیکیشن‌های نسخه قبلی که
+    // شناسه‌هایشان دنبال نمی‌شد
+    if (!hasManaged) {
+      try {
+        await _plugin.cancelAll();
+      } catch (_) {}
+    }
+
+    // فقط زمان‌بندی‌های در انتظار پاک می‌شوند؛ نوتیفیکیشن‌های نمایش‌داده‌شده
+    // دست‌نخورده می‌مانند و پایین‌تر بر اساس وضعیت قسط‌ها مدیریت می‌شوند
+    try {
+      await _plugin.cancelAllPendingNotifications();
+    } catch (_) {}
 
     final settings = SettingsService.instance;
-    if (!settings.notificationsEnabled) return;
+    if (!settings.notificationsEnabled) {
+      await _cancelIds(previousManaged);
+      await _writeIds(sp, _managedIdsKey, const {});
+      await _writeIds(sp, _alertedIdsKey, const {});
+      return;
+    }
 
     final unpaid = await DatabaseService.instance.getUnpaidInstallments();
     final now = DateTime.now();
 
-    // سقف تعداد زمان‌بندی برای جلوگیری از فشار بیش از حد روی AlarmManager
-    const maxScheduled = 100;
-    var scheduled = 0;
+    final keep = <int>{};
+    final nextAlerted = <int>{};
 
     for (final item in unpaid) {
       // یادآوری این وام خاموش است
       if (!item.loan.notifyEnabled) continue;
+      final id = item.installment.id;
+      final loanId = item.loan.id;
+      if (id == null || loanId == null) continue;
+      if (keep.length >= _maxNotifications) break;
 
       final due = item.installment.dueDateTime;
-      // لحظه یادآوری: روزِ تعیین‌شده (روز قسط / یک روز قبل) در ساعت همین وام.
-      // اگر لحظه «یک روز قبل» گذشته باشد، به روز سررسید منتقل می‌شود و اگر
-      // آن هم گذشته باشد نوتیفیکیشنی ساخته نمی‌شود (null).
-      final notifyAt = item.loan.notificationMoment(due, now);
-      if (notifyAt == null) continue;
-      if (scheduled >= maxScheduled) break;
+      final moment = item.loan.notificationMoment(due, now);
+      final title = _titleFor(item);
+      final body = _bodyFor(item);
+      final payload = loanPayload(loanId);
 
-      final body = StringBuffer('بانک ${item.loan.bank}');
-      if (item.loan.notifyDaysBefore > 0) {
-        body.write(' • یادآوری ${item.loan.notifyDayLabel}');
-      }
-      body.write(' • سررسید: ${JalaliUtils.formatDateTime(due)}');
-      if (item.loan.amount != null) {
-        body.write(
-            ' • مبلغ: ${JalaliUtils.formatAmount(item.loan.amount!)} تومان');
+      if (moment != null) {
+        // یادآوری در آینده است؛ اگر قبلاً نمایش داده شده بود (تغییر زمان)
+        // حذف می‌شود تا در زمان جدید ظاهر شود
+        try {
+          await _plugin.cancel(id: id);
+        } catch (_) {}
+        final ok = await _scheduleRepeating(
+          id: id,
+          title: title,
+          body: body,
+          first: tz.TZDateTime.from(moment, tz.local),
+          payload: payload,
+          silent: false,
+        );
+        if (ok) {
+          keep.add(id);
+          // نخستین نمایش در زمان مقرر توسط خود سیستم هشدار می‌دهد؛ نمایش‌های
+          // بعدی (مثلاً پس از حذف دستی و باز کردن برنامه) بی‌صدا خواهند بود
+          nextAlerted.add(id);
+        }
+        continue;
       }
 
-      await _schedule(
-        id: item.installment.id!,
-        title: 'قسط ${JalaliUtils.toPersianDigits('${item.installment.number}')} '
-            'از ${JalaliUtils.toPersianDigits('${item.loan.installmentCount}')} '
-            '— ${item.loan.name}',
-        body: body.toString(),
-        when: tz.TZDateTime.from(notifyAt, tz.local),
-        payload: loanPayload(item.loan.id!),
+      // لحظه یادآوری رسیده است: نوتیفیکیشن باید نمایش داده شود.
+      // نخستین نمایش در هر چرخه هشدار می‌دهد؛ نمایش‌های بعدی بی‌صدا هستند.
+      keep.add(id);
+      final alreadyAlerted = alerted.contains(id);
+      try {
+        await _plugin.show(
+          id: id,
+          title: title,
+          body: body,
+          notificationDetails:
+              _detailsFor(silent: alreadyAlerted, persistent: true),
+          payload: payload,
+        );
+      } catch (_) {
+        // در صورت خطا در نمایش، در اجرای بعدی دوباره تلاش می‌شود
+      }
+      nextAlerted.add(id);
+
+      // تکرار روزانه بی‌صدا در ساعت یادآوری وام تا زمان پرداخت
+      await _scheduleRepeating(
+        id: id,
+        title: title,
+        body: body,
+        first: _nextDailyMoment(item.loan, now),
+        payload: payload,
+        silent: true,
       );
-      scheduled++;
     }
+
+    // حذف نوتیفیکیشن قسط‌های پرداخت‌شده، حذف‌شده یا خاموش‌شده
+    final stale = previousManaged.difference(keep);
+    await _cancelIds(stale);
+
+    await _writeIds(sp, _managedIdsKey, keep);
+    await _writeIds(sp, _alertedIdsKey, nextAlerted);
   }
 
-  Future<void> _schedule({
+  String _titleFor(UnpaidInstallment item) =>
+      'قسط ${JalaliUtils.toPersianDigits('${item.installment.number}')} '
+      'از ${JalaliUtils.toPersianDigits('${item.loan.installmentCount}')} '
+      '— ${item.loan.name}';
+
+  String _bodyFor(UnpaidInstallment item) {
+    final due = item.installment.dueDateTime;
+    final body = StringBuffer('بانک ${item.loan.bank}');
+    if (item.loan.notifyDaysBefore > 0) {
+      body.write(' • یادآوری ${item.loan.notifyDayLabel}');
+    }
+    body.write(' • سررسید: ${JalaliUtils.formatDateTime(due)}');
+    if (item.loan.amount != null) {
+      body.write(
+          ' • مبلغ: ${JalaliUtils.formatAmount(item.loan.amount!)} تومان');
+    }
+    return body.toString();
+  }
+
+  /// زمان‌بندی نوتیفیکیشن تکرارشونده روزانه (در همان ساعت) از تاریخ [first]
+  Future<bool> _scheduleRepeating({
     required int id,
     required String title,
     required String body,
-    required tz.TZDateTime when,
+    required tz.TZDateTime first,
     required String payload,
+    required bool silent,
   }) async {
+    final details = _detailsFor(silent: silent, persistent: true);
     final scheduleMode = (await _canScheduleExact)
         ? AndroidScheduleMode.exactAllowWhileIdle
         : AndroidScheduleMode.inexactAllowWhileIdle;
@@ -216,11 +408,13 @@ class NotificationService {
         id: id,
         title: title,
         body: body,
-        scheduledDate: when,
-        notificationDetails: _details,
+        scheduledDate: first,
+        notificationDetails: details,
         androidScheduleMode: scheduleMode,
+        matchDateTimeComponents: DateTimeComponents.time,
         payload: payload,
       );
+      return true;
     } catch (_) {
       // در صورت خطای زمان‌بندی دقیق، با حالت inexact تلاش می‌شود
       try {
@@ -228,13 +422,16 @@ class NotificationService {
           id: id,
           title: title,
           body: body,
-          scheduledDate: when,
-          notificationDetails: _details,
+          scheduledDate: first,
+          notificationDetails: details,
           androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+          matchDateTimeComponents: DateTimeComponents.time,
           payload: payload,
         );
+        return true;
       } catch (_) {
         // نادیده گرفتن؛ در اجرای بعدی برنامه دوباره زمان‌بندی می‌شود
+        return false;
       }
     }
   }
@@ -249,23 +446,10 @@ class NotificationService {
     );
   }
 
-  /// هشدار اقساط عقب‌افتاده هنگام شروع برنامه
-  Future<void> showOverdueNotice(int count) async {
-    await _plugin.show(
-      id: 2147480002,
-      title: 'یادآوری اقساط',
-      body: '${JalaliUtils.toPersianDigits('$count')} قسط عقب‌افتاده '
-          'پرداخت‌نشده دارید. برنامه را باز کنید.',
-      notificationDetails: _details,
-    );
-  }
-
   /// اگر برنامه با لمس نوتیفیکیشن اجرا شده باشد، شناسه وام برمی‌گرداند
   Future<int?> launchLoanId() async {
     final details = await _plugin.getNotificationAppLaunchDetails();
     if (details?.didNotificationLaunchApp != true) return null;
     return loanIdFromPayload(details?.notificationResponse?.payload);
   }
-
-
 }

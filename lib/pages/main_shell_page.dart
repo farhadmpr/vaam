@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import '../services/notification_service.dart';
 import 'home_page.dart';
 import 'statistics_page.dart';
 
@@ -11,11 +14,33 @@ class MainShellPage extends StatefulWidget {
   State<MainShellPage> createState() => _MainShellPageState();
 }
 
-class _MainShellPageState extends State<MainShellPage> {
+class _MainShellPageState extends State<MainShellPage>
+    with WidgetsBindingObserver {
   static const int _homeIndex = 0;
   static const int _statisticsIndex = 1;
 
   int _index = _homeIndex;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // با بازگشت به برنامه، نوتیفیکیشن اقساط پرداخت‌نشده‌ای که کاربر حذف کرده
+    // دوباره (بی‌صدا) نمایش داده می‌شود
+    if (state == AppLifecycleState.resumed) {
+      unawaited(NotificationService.instance.rescheduleAll());
+    }
+  }
 
   /// صفحه آمار فقط از اولین انتخاب به بعد ساخته می‌شود
   bool _statisticsVisited = false;
