@@ -395,6 +395,33 @@ class DatabaseService {
     return result;
   }
 
+  /// اقساط پرداخت‌شده همه وام‌ها مرتب‌شده از دورترین سررسید به نزدیک‌ترین
+  Future<List<PaidInstallment>> getPaidInstallments() async {
+    final db = await database;
+    final rows = await db.query(
+      'installments',
+      where: 'is_paid = 1',
+      orderBy: 'due_date DESC, number DESC',
+    );
+    if (rows.isEmpty) return [];
+
+    final loans = <int, Loan>{
+      for (final row in await db.query('loans'))
+        row['id'] as int: Loan.fromMap(row),
+    };
+
+    final result = <PaidInstallment>[];
+    for (final row in rows) {
+      final loan = loans[row['loan_id'] as int];
+      if (loan != null) {
+        result.add(
+          PaidInstallment(installment: Installment.fromMap(row), loan: loan),
+        );
+      }
+    }
+    return result;
+  }
+
   /// تعداد اقساط عقب‌افتاده (سررسید گذشته و پرداخت‌نشده)
   Future<int> countOverdue() async {
     final db = await database;

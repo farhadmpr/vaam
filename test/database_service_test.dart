@@ -390,6 +390,36 @@ void main() {
     await DatabaseService.instance.deleteLoan(loanB);
   });
 
+  test('paid installments are sorted from farthest to nearest due date', () async {
+    final loanA = await DatabaseService.instance.createLoan(
+      _loan('وام الف', count: 3),
+    );
+    final loanB = await DatabaseService.instance.createLoan(
+      _loan('وام ب', count: 2),
+    );
+    final aItems = await DatabaseService.instance.getInstallments(loanA);
+    final bItems = await DatabaseService.instance.getInstallments(loanB);
+    await DatabaseService.instance.setInstallmentPaid(aItems[0].id!, true);
+    await DatabaseService.instance.setInstallmentPaid(aItems[2].id!, true);
+    await DatabaseService.instance.setInstallmentPaid(bItems[0].id!, true);
+    await DatabaseService.instance.setInstallmentPaid(bItems[1].id!, true);
+
+    final paid = await DatabaseService.instance.getPaidInstallments();
+    expect(paid, hasLength(4));
+    expect(paid.first.installment.id, aItems[2].id);
+    expect(paid.first.loan.name, 'وام الف');
+    for (var i = 1; i < paid.length; i++) {
+      expect(
+        paid[i - 1].installment.dueDate
+            .compareTo(paid[i].installment.dueDate),
+        greaterThanOrEqualTo(0),
+      );
+    }
+
+    await DatabaseService.instance.deleteLoan(loanA);
+    await DatabaseService.instance.deleteLoan(loanB);
+  });
+
   test('mark installment as paid removes it from unpaid list', () async {
     final id = await DatabaseService.instance.createLoan(_loan('وام ج'));
     final installments = await DatabaseService.instance.getInstallments(id);

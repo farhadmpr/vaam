@@ -16,10 +16,10 @@ class HomePage extends StatefulWidget {
   const HomePage({super.key});
 
   @override
-  State<HomePage> createState() => _HomePageState();
+  State<HomePage> createState() => HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class HomePageState extends State<HomePage> {
   List<UnpaidInstallment> _items = [];
   bool _loading = true;
   final _searchController = TextEditingController();
@@ -36,6 +36,9 @@ class _HomePageState extends State<HomePage> {
     _searchController.dispose();
     super.dispose();
   }
+
+  /// بارگذاری دوباره لیست (برای به‌روزرسانی پس از تغییر در سایر تب‌ها)
+  Future<void> refresh() => _refresh();
 
   Future<void> _refresh() async {
     final items = await DatabaseService.instance.getUnpaidInstallments();

@@ -66,13 +66,16 @@ class Installment {
   }
 }
 
-/// قسط به همراه وام مرتبط آن (برای نمایش در صفحه اصلی)
-class UnpaidInstallment {
+/// قسط به همراه وام مرتبط آن (برای نمایش در لیست اقساط)
+class InstallmentWithLoan {
   final Installment installment;
   final Loan loan;
 
-  const UnpaidInstallment({
-    required this.installment,
-    required this.loan,
-  });
+  const InstallmentWithLoan({required this.installment, required this.loan});
 }
+
+/// قسط پرداخت‌نشده به همراه وام
+typedef UnpaidInstallment = InstallmentWithLoan;
+
+/// قسط پرداخت‌شده به همراه وام
+typedef PaidInstallment = InstallmentWithLoan;
