@@ -16,10 +16,10 @@ import 'settings_service.dart';
 /// رفتار یادآوری‌ها:
 /// - لحظه یادآوری هر قسطِ پرداخت‌نشده «روز تعیین‌شده (روز قسط / چند روز قبل)
 ///   در ساعت یادآوری همان وام» است.
-/// - تا پیش از آن لحظه، نوتیفیکیشن زمان‌بندی می‌شود؛ از آن لحظه به بعد
-///   نوتیفیکیشن به‌صورت نمایش‌داده‌شده در نوار وضعیت می‌ماند و هر روز در همان
-///   ساعت به‌صورت بی‌صدا دوباره پست می‌شود تا اگر کاربر آن را حذف کرد دوباره
-///   برگردد.
+/// - تا پیش از آن لحظه، نوتیفیکیشن به‌صورت یک‌باره دقیقاً در همان لحظه
+///   زمان‌بندی می‌شود؛ از آن لحظه به بعد نوتیفیکیشن در نوار وضعیت می‌ماند و
+///   هر روز در همان ساعت به‌صورت بی‌صدا دوباره پست می‌شود تا اگر کاربر آن را
+///   حذف کرد دوباره برگردد.
 /// - با باز شدن یا بازگشت به برنامه نیز نوتیفیکیشن‌های فعال دوباره پست
 ///   می‌شوند (بی‌صدا).
 /// - نوتیفیکیشن فقط در سه حالت حذف می‌شود: پرداخت شدن قسط، حذف وام/قسط، یا
@@ -231,8 +231,8 @@ class NotificationService {
   }
 
   /// همگام‌سازی نوتیفیکیشن‌ها با وضعیت فعلی اقساط:
-  /// - اقساط پرداخت‌نشده‌ای که زمان یادآوری‌شان در آینده است زمان‌بندی
-  ///   می‌شوند (تکرار روزانه از همان لحظه تا زمان پرداخت).
+  /// - اقساط پرداخت‌نشده‌ای که زمان یادآوری‌شان در آینده است یک‌باره دقیقاً در
+  ///   همان لحظه زمان‌بندی می‌شوند.
   /// - اقساطی که زمان یادآوری‌شان رسیده نمایش داده می‌شوند و روزانه بی‌صدا
   ///   تکرار می‌شوند تا پرداخت شوند یا وام/زمانشان تغییر کند.
   /// - نوتیفیکیشن قسط‌های پرداخت‌شده، حذف‌شده یا خاموش‌شده حذف می‌شود.
@@ -311,24 +311,31 @@ class NotificationService {
       final body = _bodyFor(item);
       final payload = loanPayload(loanId);
 
-      if (moment != null) {
-        // یادآوری در آینده است؛ اگر قبلاً نمایش داده شده بود (تغییر زمان)
-        // حذف می‌شود تا در زمان جدید ظاهر شود
+      // اگر لحظه یادآوری واقعاً در آینده باشد (نه چند میلی‌ثانیه دیگر که ممکن
+      // است اعتبارسنجی «تاریخ باید در آینده باشد» پلاگین را رد کند)
+      final isFuture = moment != null &&
+          moment.isAfter(DateTime.now().add(const Duration(seconds: 1)));
+
+      if (isFuture) {
+        // یادآوری در آینده است؛ فقط یک‌بار دقیقاً در همان روز و ساعت مقرر
+        // زمان‌بندی می‌شود (نباید از matchDateTimeComponents استفاده شود چون
+        // پلاگین تاریخ را نادیده می‌گیرد و از همان روز شروع به تکرار روزانه
+        // می‌کند). اگر قبلاً نمایش داده شده بود (تغییر زمان)، حذف می‌شود تا
+        // در زمان جدید ظاهر شود.
         try {
           await _plugin.cancel(id: id);
         } catch (_) {}
-        final ok = await _scheduleRepeating(
+        final ok = await _scheduleOnce(
           id: id,
           title: title,
           body: body,
-          first: tz.TZDateTime.from(moment, tz.local),
+          when: tz.TZDateTime.from(moment, tz.local),
           payload: payload,
-          silent: false,
         );
         if (ok) {
           keep.add(id);
-          // نخستین نمایش در زمان مقرر توسط خود سیستم هشدار می‌دهد؛ نمایش‌های
-          // بعدی (مثلاً پس از حذف دستی و باز کردن برنامه) بی‌صدا خواهند بود
+          // نخستین نمایش در زمان مقرر هشدار می‌دهد؛ نمایش‌های بعدی (مثلاً
+          // پس از حذف دستی و باز کردن برنامه) بی‌صدا خواهند بود
           nextAlerted.add(id);
         }
         continue;
@@ -390,7 +397,53 @@ class NotificationService {
     return body.toString();
   }
 
-  /// زمان‌بندی نوتیفیکیشن تکرارشونده روزانه (در همان ساعت) از تاریخ [first]
+  /// زمان‌بندی یک‌باره نوتیفیکیشن (بدون تکرار) در لحظه [when]
+  Future<bool> _scheduleOnce({
+    required int id,
+    required String title,
+    required String body,
+    required tz.TZDateTime when,
+    required String payload,
+  }) async {
+    final details = _detailsFor(silent: false, persistent: true);
+    final scheduleMode = (await _canScheduleExact)
+        ? AndroidScheduleMode.exactAllowWhileIdle
+        : AndroidScheduleMode.inexactAllowWhileIdle;
+    try {
+      await _plugin.zonedSchedule(
+        id: id,
+        title: title,
+        body: body,
+        scheduledDate: when,
+        notificationDetails: details,
+        androidScheduleMode: scheduleMode,
+        payload: payload,
+      );
+      return true;
+    } catch (_) {
+      try {
+        await _plugin.zonedSchedule(
+          id: id,
+          title: title,
+          body: body,
+          scheduledDate: when,
+          notificationDetails: details,
+          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+          payload: payload,
+        );
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+  }
+
+  /// زمان‌بندی نوتیفیکیشن تکرارشونده روزانه (در ساعت یادآوری وام) از تاریخ
+  /// [first] — فقط برای اقساطی که زمان یادآوری‌شان رسیده است.
+  ///
+  /// توجه: پلاگین با [DateTimeComponents.time] فقط ساعت/دقیقه را تطبیق می‌دهد
+  /// و تاریخ [first] را در محاسبه اولین اجرا نادیده می‌گیرد؛ بنابراین این تابع
+  /// نباید برای یادآوری‌های آینده استفاده شود.
   Future<bool> _scheduleRepeating({
     required int id,
     required String title,
