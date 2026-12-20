@@ -7,6 +7,17 @@ import '../utils/jalali_utils.dart';
 import 'loan_details_page.dart';
 import 'loan_form_page.dart';
 
+/// گزینه‌های فیلتر وضعیت وام‌ها در لیست
+enum _LoanFilter {
+  active('فعال'),
+  finished('تمام‌شده'),
+  all('همه');
+
+  const _LoanFilter(this.label);
+
+  final String label;
+}
+
 /// لیست همه وام‌های ثبت‌شده
 class LoansPage extends StatefulWidget {
   const LoansPage({super.key});
@@ -21,6 +32,7 @@ class _LoansPageState extends State<LoansPage> {
   bool _loading = true;
   final _searchController = TextEditingController();
   bool _searchVisible = false;
+  _LoanFilter _filter = _LoanFilter.active;
 
   @override
   void initState() {
@@ -34,12 +46,35 @@ class _LoansPageState extends State<LoansPage> {
     super.dispose();
   }
 
-  /// وام‌های مطابق عبارت جستجو (نام وام، بانک، توضیحات)
+  LoanProgress _progressOf(Loan loan) =>
+      _progress[loan.id] ?? const LoanProgress(total: 0, paid: 0);
+
+  /// وام تمام‌شده: همه اقساط آن پرداخت شده باشد
+  bool _isFinished(Loan loan) {
+    final progress = _progressOf(loan);
+    return progress.total > 0 && progress.paid == progress.total;
+  }
+
+  bool _matchesFilter(Loan loan) {
+    switch (_filter) {
+      case _LoanFilter.active:
+        return !_isFinished(loan);
+      case _LoanFilter.finished:
+        return _isFinished(loan);
+      case _LoanFilter.all:
+        return true;
+    }
+  }
+
+  /// وام‌های مطابق فیلتر وضعیت و عبارت جستجو (نام وام، بانک، توضیحات)
   List<Loan> get _filteredLoans {
     final query = _searchController.text;
-    if (query.trim().isEmpty) return _loans;
+    final searching = query.trim().isNotEmpty;
     return _loans
-        .where((loan) => loan.matchesQuery(query))
+        .where(
+          (loan) =>
+              _matchesFilter(loan) && (!searching || loan.matchesQuery(query)),
+        )
         .toList(growable: false);
   }
 
@@ -140,54 +175,115 @@ class _LoansPageState extends State<LoansPage> {
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : _loans.isEmpty
-              ? ListView(
-                  children: [
-                    SizedBox(
-                        height: MediaQuery.of(context).size.height * 0.25),
-                    const Center(child: Text('هنوز وامی ثبت نشده است')),
-                  ],
-                )
-              : filtered.isEmpty
-                  ? _buildNoResults()
-                  : RefreshIndicator(
-                      onRefresh: _refresh,
-                      child: ListView.separated(
-                        padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
-                        itemCount: filtered.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 8),
-                        itemBuilder: (context, index) => _tile(filtered[index]),
-                      ),
-                    ),
+          : Column(
+              children: [
+                _buildFilterBar(),
+                Expanded(child: _buildBody(filtered)),
+              ],
+            ),
     );
   }
 
-  Widget _buildNoResults() {
+  /// نوار انتخاب وضعیت وام‌ها (پیش‌فرض: وام‌های فعال)
+  Widget _buildFilterBar() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+      child: SegmentedButton<_LoanFilter>(
+        segments: [
+          for (final filter in _LoanFilter.values)
+            ButtonSegment(value: filter, label: Text(filter.label)),
+        ],
+        selected: {_filter},
+        showSelectedIcon: false,
+        expandedInsets: EdgeInsets.zero,
+        onSelectionChanged: (values) => setState(() => _filter = values.first),
+      ),
+    );
+  }
+
+  Widget _buildBody(List<Loan> filtered) {
+    if (_loans.isEmpty) {
+      return ListView(
+        children: [
+          SizedBox(height: MediaQuery.of(context).size.height * 0.25),
+          const Center(child: Text('هنوز وامی ثبت نشده است')),
+        ],
+      );
+    }
+    if (filtered.isEmpty) {
+      if (_searchController.text.trim().isNotEmpty) {
+        return _buildNoResults();
+      }
+      return _buildEmptyFilter();
+    }
+    return RefreshIndicator(
+      onRefresh: _refresh,
+      child: ListView.separated(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 96),
+        itemCount: filtered.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 8),
+        itemBuilder: (context, index) => _tile(filtered[index]),
+      ),
+    );
+  }
+
+  /// پیام خالی بودن لیست برای فیلتر انتخاب‌شده (بدون جستجو)
+  Widget _buildEmptyFilter() {
+    switch (_filter) {
+      case _LoanFilter.active:
+        return _buildEmptyState(
+          icon: Icons.task_alt,
+          title: 'وام فعالی وجود ندارد',
+          subtitle: 'همه اقساط همه وام‌ها پرداخت شده است',
+        );
+      case _LoanFilter.finished:
+        return _buildEmptyState(
+          icon: Icons.inbox_outlined,
+          title: 'هنوز وام تمام‌شده‌ای وجود ندارد',
+          subtitle:
+              'وامی که همه اقساطش پرداخت شده باشد اینجا نمایش داده می‌شود',
+        );
+      case _LoanFilter.all:
+        return _buildEmptyState(
+          icon: Icons.inbox_outlined,
+          title: 'وامی وجود ندارد',
+          subtitle: null,
+        );
+    }
+  }
+
+  Widget _buildNoResults() => _buildEmptyState(
+    icon: Icons.search_off,
+    title: 'نتیجه‌ای برای جستجو یافت نشد',
+    subtitle: 'عبارت دیگری را امتحان کنید',
+  );
+
+  Widget _buildEmptyState({
+    required IconData icon,
+    required String title,
+    required String? subtitle,
+  }) {
     final theme = Theme.of(context);
     return ListView(
       children: [
-        SizedBox(height: MediaQuery.of(context).size.height * 0.25),
+        SizedBox(height: MediaQuery.of(context).size.height * 0.2),
         Icon(
-          Icons.search_off,
+          icon,
           size: 72,
           color: theme.colorScheme.primary.withValues(alpha: 0.4),
         ),
         const SizedBox(height: 16),
-        Center(
-          child: Text(
-            'نتیجه‌ای برای جستجو یافت نشد',
-            style: theme.textTheme.titleMedium,
-          ),
-        ),
-        const SizedBox(height: 8),
-        const Center(child: Text('عبارت دیگری را امتحان کنید')),
+        Center(child: Text(title, style: theme.textTheme.titleMedium)),
+        if (subtitle != null) ...[
+          const SizedBox(height: 8),
+          Center(child: Text(subtitle)),
+        ],
       ],
     );
   }
 
   Widget _tile(Loan loan) {
-    final progress =
-        _progress[loan.id] ?? const LoanProgress(total: 0, paid: 0);
+    final progress = _progressOf(loan);
     return Card(
       child: ListTile(
         onTap: () => _openDetails(loan.id!),

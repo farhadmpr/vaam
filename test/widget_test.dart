@@ -183,6 +183,87 @@ void main() {
     expect(find.text('وام آلفا'), findsOneWidget);
   });
 
+  testWidgets('loans page filters active and finished loans', (tester) async {
+    // یک وام تمام‌شده (تک‌قسط پرداخت‌شده) و یک وام فعال (قسط پرداخت‌نشده)
+    final finishedId = await DatabaseService.instance.createLoan(
+      Loan(
+        name: 'وام تسویه‌شده',
+        bank: 'بانک تسویه',
+        startYear: 1410,
+        startMonth: 5,
+        startDay: 10,
+        installmentCount: 1,
+      ),
+    );
+    final finishedItems = await DatabaseService.instance.getInstallments(
+      finishedId,
+    );
+    await DatabaseService.instance.setInstallmentPaid(
+      finishedItems.first.id!,
+      true,
+    );
+    await DatabaseService.instance.createLoan(
+      Loan(
+        name: 'وام در جریان',
+        bank: 'بانک جاری',
+        startYear: 1410,
+        startMonth: 5,
+        startDay: 10,
+        installmentCount: 1,
+      ),
+    );
+
+    await pumpApp(tester);
+
+    // رفتن به صفحه وام‌ها
+    await tester.tap(find.byIcon(Icons.account_balance_outlined));
+    await tester.pumpAndSettle();
+
+    // سه گزینه فیلتر وجود دارد و پیش‌فرض «فعال» است
+    expect(find.text('فعال'), findsOneWidget);
+    expect(find.text('تمام‌شده'), findsOneWidget);
+    expect(find.text('همه'), findsOneWidget);
+
+    // در حالت پیش‌فرض، وام تمام‌شده با جستجو هم پیدا نمی‌شود
+    await tester.tap(find.byIcon(Icons.search));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), 'تسویه');
+    await tester.pumpAndSettle();
+    expect(find.text('وام تسویه‌شده'), findsNothing);
+    expect(find.text('نتیجه‌ای برای جستجو یافت نشد'), findsOneWidget);
+
+    // انتخاب «تمام‌شده»: وام تسویه‌شده نمایش داده می‌شود
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('تمام‌شده'));
+    await tester.pumpAndSettle();
+    expect(find.text('وام تسویه‌شده'), findsOneWidget);
+    expect(find.text('وام در جریان'), findsNothing);
+
+    // «همه»: هر دو وام (با جستجو) قابل مشاهده‌اند
+    await tester.tap(find.text('همه'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.search));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), 'در جریان');
+    await tester.pumpAndSettle();
+    expect(find.text('وام در جریان'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'تسویه');
+    await tester.pumpAndSettle();
+    expect(find.text('وام تسویه‌شده'), findsOneWidget);
+
+    // بازگشت به «فعال»: وام تمام‌شده دیگر در نتیجه جستجو نیست
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('فعال'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.search));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), 'تسویه');
+    await tester.pumpAndSettle();
+    expect(find.text('وام تسویه‌شده'), findsNothing);
+  });
+
   testWidgets('loan form creates loan with custom repeat interval', (
     tester,
   ) async {
