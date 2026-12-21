@@ -231,6 +231,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('وام تسویه‌شده'), findsNothing);
     expect(find.text('نتیجه‌ای برای جستجو یافت نشد'), findsOneWidget);
+    // شمارنده با جستجو هم‌خوان است: در فیلتر فعال، موردی مطابق نیست
+    expect(find.text('۰ وام فعال'), findsOneWidget);
 
     // انتخاب «تمام‌شده»: وام تسویه‌شده نمایش داده می‌شود
     await tester.tap(find.byIcon(Icons.close));
@@ -239,6 +241,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('وام تسویه‌شده'), findsOneWidget);
     expect(find.text('وام در جریان'), findsNothing);
+    expect(find.text('۱ وام تمام‌شده'), findsOneWidget);
 
     // «همه»: هر دو وام (با جستجو) قابل مشاهده‌اند
     await tester.tap(find.text('همه'));
@@ -248,20 +251,25 @@ void main() {
     await tester.enterText(find.byType(TextField), 'در جریان');
     await tester.pumpAndSettle();
     expect(find.text('وام در جریان'), findsOneWidget);
+    expect(find.text('۱ وام'), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'تسویه');
     await tester.pumpAndSettle();
     expect(find.text('وام تسویه‌شده'), findsOneWidget);
+    expect(find.text('۱ وام'), findsOneWidget);
 
     // بازگشت به «فعال»: وام تمام‌شده دیگر در نتیجه جستجو نیست
     await tester.tap(find.byIcon(Icons.close));
     await tester.pumpAndSettle();
     await tester.tap(find.text('فعال'));
     await tester.pumpAndSettle();
+    expect(find.textContaining('وام فعال'), findsOneWidget);
+    expect(find.textContaining('وام تمام‌شده'), findsNothing);
     await tester.tap(find.byIcon(Icons.search));
     await tester.pump();
     await tester.enterText(find.byType(TextField), 'تسویه');
     await tester.pumpAndSettle();
     expect(find.text('وام تسویه‌شده'), findsNothing);
+    expect(find.text('۰ وام فعال'), findsOneWidget);
   });
 
   testWidgets('loan form creates loan with custom repeat interval', (

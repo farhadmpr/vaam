@@ -178,9 +178,36 @@ class _LoansPageState extends State<LoansPage> {
           : Column(
               children: [
                 _buildFilterBar(),
+                _buildCountLabel(filtered.length),
                 Expanded(child: _buildBody(filtered)),
               ],
             ),
+    );
+  }
+
+  /// برچسب تعداد وام‌های نمایش‌داده‌شده بر اساس فیلتر انتخاب‌شده
+  String _countLabel(int count) {
+    final digits = JalaliUtils.toPersianDigits('$count');
+    switch (_filter) {
+      case _LoanFilter.active:
+        return '$digits وام فعال';
+      case _LoanFilter.finished:
+        return '$digits وام تمام‌شده';
+      case _LoanFilter.all:
+        return '$digits وام';
+    }
+  }
+
+  Widget _buildCountLabel(int count) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: Text(
+          _countLabel(count),
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ),
     );
   }
 

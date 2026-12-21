@@ -49,9 +49,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   /// تغییر حداکثر تعداد اقساط نمایش‌داده‌شده در صفحه اصلی
   Future<void> _editHomeLimit() async {
-    final controller = TextEditingController(
-      text: '${_settings.homeLimit}',
-    );
+    final controller = TextEditingController(text: '${_settings.homeLimit}');
     final formKey = GlobalKey<FormState>();
     final saved = await showDialog<bool>(
       context: context,
@@ -68,8 +66,9 @@ class _SettingsPageState extends State<SettingsPage> {
               hintText: 'مثلاً: 10',
             ),
             validator: (value) {
-              final count =
-                  int.tryParse(JalaliUtils.toEnglishDigits(value ?? ''));
+              final count = int.tryParse(
+                JalaliUtils.toEnglishDigits(value ?? ''),
+              );
               if (count == null ||
                   count < SettingsService.minHomeLimit ||
                   count > SettingsService.maxHomeLimit) {
@@ -102,8 +101,9 @@ class _SettingsPageState extends State<SettingsPage> {
       controller.dispose();
       return;
     }
-    _settings.homeLimit =
-        int.parse(JalaliUtils.toEnglishDigits(controller.text.trim()));
+    _settings.homeLimit = int.parse(
+      JalaliUtils.toEnglishDigits(controller.text.trim()),
+    );
     controller.dispose();
     await _saveSettings();
   }
@@ -185,7 +185,10 @@ class _SettingsPageState extends State<SettingsPage> {
       _showSnack(e.message, error: true);
     } catch (_) {
       if (!mounted) return;
-      _showSnack('خطا در بازیابی؛ فایل را بررسی کنید و دوباره تلاش کنید', error: true);
+      _showSnack(
+        'خطا در بازیابی؛ فایل را بررسی کنید و دوباره تلاش کنید',
+        error: true,
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -255,14 +258,17 @@ class _SettingsPageState extends State<SettingsPage> {
             title: const Text('درباره ما'),
             subtitle: const Text('معرفی برنامه، سازنده و سورس باز پروژه'),
             trailing: const Icon(Icons.chevron_left),
-            onTap: () => Navigator.of(context).push<void>(
-              MaterialPageRoute(builder: (_) => const AboutPage()),
-            ),
+            onTap: () => Navigator.of(
+              context,
+            ).push<void>(MaterialPageRoute(builder: (_) => const AboutPage())),
           ),
           const Divider(),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Text('پشتیبان‌گیری و بازیابی', style: theme.textTheme.titleSmall),
+            child: Text(
+              'پشتیبان‌گیری و بازیابی',
+              style: theme.textTheme.titleSmall,
+            ),
           ),
           ListTile(
             enabled: !_busy,
@@ -284,9 +290,7 @@ class _SettingsPageState extends State<SettingsPage> {
             child: Text(
               'فعال بودن یادآوری و ساعت نمایش آن برای هر وام در فرم ثبت/ویرایش '
               'همان وام تعیین می‌شود. نوتیفیکیشن هر قسط در روز سررسید و در '
-              'ساعت تعیین‌شدهٔ همان وام نمایش داده می‌شود. سررسیدهای گذشته '
-              'نوتیفیکیشن ندارند و در صفحه اصلی با برچسب «عقب‌افتاده» نمایش '
-              'داده می‌شوند.',
+              'ساعت تعیین‌شدهٔ همان وام نمایش داده می‌شود.',
               style: theme.textTheme.bodySmall,
             ),
           ),
