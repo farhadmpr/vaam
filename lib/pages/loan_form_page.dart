@@ -24,6 +24,7 @@ class _LoanFormPageState extends State<LoanFormPage> {
   final _nameController = TextEditingController();
   final _bankController = TextEditingController();
   final _amountController = TextEditingController();
+  final _totalAmountController = TextEditingController();
   final _countController = TextEditingController();
   final _repeatCountController = TextEditingController(text: '1');
   final _descriptionController = TextEditingController();
@@ -54,6 +55,11 @@ class _LoanFormPageState extends State<LoanFormPage> {
     if (loan != null) {
       _nameController.text = loan.name;
       _bankController.text = loan.bank;
+      if (loan.totalAmount != null) {
+        _totalAmountController.text = AmountInputFormatter.format(
+          loan.totalAmount!.round().toString(),
+        );
+      }
       if (loan.amount != null) {
         _amountController.text = AmountInputFormatter.format(
           loan.amount!.round().toString(),
@@ -79,6 +85,7 @@ class _LoanFormPageState extends State<LoanFormPage> {
     _nameController.dispose();
     _bankController.dispose();
     _amountController.dispose();
+    _totalAmountController.dispose();
     _countController.dispose();
     _repeatCountController.dispose();
     _descriptionController.dispose();
@@ -149,6 +156,7 @@ class _LoanFormPageState extends State<LoanFormPage> {
       JalaliUtils.toEnglishDigits(_repeatCountController.text.trim()),
     );
     final amount = _parseAmount(_amountController.text);
+    final totalAmount = _parseAmount(_totalAmountController.text);
     final description = _descriptionController.text.trim();
 
     final loan = Loan(
@@ -162,6 +170,8 @@ class _LoanFormPageState extends State<LoanFormPage> {
       repeatCount: repeatCount,
       repeatUnit: _repeatUnit,
       amount: amount,
+      totalAmount: totalAmount,
+      isArchived: widget.loan?.isArchived ?? false,
       description: description.isEmpty ? null : description,
       notifyEnabled: _notifyEnabled,
       notifyHour: _notifyHour,
@@ -329,6 +339,17 @@ class _LoanFormPageState extends State<LoanFormPage> {
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 16),
+            TextFormField(
+              controller: _totalAmountController,
+              keyboardType: TextInputType.number,
+              inputFormatters: [AmountInputFormatter()],
+              decoration: const InputDecoration(
+                labelText: 'مبلغ وام (تومان)',
+                hintText: 'اختیاری - مثلاً: 50,000,000',
+              ),
+              textInputAction: TextInputAction.next,
             ),
             const SizedBox(height: 16),
             TextFormField(

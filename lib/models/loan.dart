@@ -35,6 +35,12 @@ class Loan {
   /// مبلغ هر قسط (اختیاری)
   final double? amount;
 
+  /// مبلغ کل وام (اختیاری)
+  final double? totalAmount;
+
+  /// آیا وام در آرشیو قرار دارد (از بخش‌های عادی حذف شده است)
+  final bool isArchived;
+
   /// توضیحات (اختیاری)
   final String? description;
 
@@ -64,6 +70,8 @@ class Loan {
     this.repeatCount = 1,
     this.repeatUnit = RepeatUnit.month,
     this.amount,
+    this.totalAmount,
+    this.isArchived = false,
     this.description,
     this.notifyEnabled = true,
     this.notifyHour = defaultNotifyHour,
@@ -141,6 +149,8 @@ class Loan {
       repeatCount: (map['repeat_count'] as int?) ?? 1,
       repeatUnit: RepeatUnit.fromName(map['repeat_unit'] as String?),
       amount: (map['amount'] as num?)?.toDouble(),
+      totalAmount: (map['total_amount'] as num?)?.toDouble(),
+      isArchived: (map['is_archived'] as num?)?.toInt() == 1,
       description: map['description'] as String?,
       notifyEnabled: (map['notify_enabled'] as int?) != 0,
       notifyHour: (map['notify_hour'] as int?) ?? defaultNotifyHour,
@@ -162,6 +172,8 @@ class Loan {
       'repeat_count': repeatCount < 1 ? 1 : repeatCount,
       'repeat_unit': repeatUnit.name,
       'amount': amount,
+      'total_amount': totalAmount,
+      'is_archived': isArchived ? 1 : 0,
       'description': (description == null || description!.trim().isEmpty)
           ? null
           : description!.trim(),
@@ -185,6 +197,9 @@ class Loan {
     RepeatUnit? repeatUnit,
     double? amount,
     bool clearAmount = false,
+    double? totalAmount,
+    bool clearTotalAmount = false,
+    bool? isArchived,
     String? description,
     bool clearDescription = false,
     bool? notifyEnabled,
@@ -204,6 +219,9 @@ class Loan {
       repeatCount: repeatCount ?? this.repeatCount,
       repeatUnit: repeatUnit ?? this.repeatUnit,
       amount: clearAmount ? null : (amount ?? this.amount),
+      totalAmount:
+          clearTotalAmount ? null : (totalAmount ?? this.totalAmount),
+      isArchived: isArchived ?? this.isArchived,
       description: clearDescription
           ? null
           : (description ?? this.description),

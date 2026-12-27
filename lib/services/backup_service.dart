@@ -21,11 +21,16 @@ class BackupService {
 
   static final BackupService instance = BackupService._();
 
-  static const int _backupVersion = 1;
+  static const int _backupVersion = 2;
 
-  /// ساخت محتوای JSON پشتیبان از اطلاعات فعلی
+  /// نسخه‌های قدیمی‌تری که بازیابی آن‌ها پشتیبانی می‌شود
+  static const int _minSupportedBackupVersion = 1;
+
+  /// ساخت محتوای JSON پشتیبان از اطلاعات فعلی (شامل وام‌های آرشیوشده)
   Future<String> buildBackupJson() async {
-    final loans = await DatabaseService.instance.getLoans();
+    final loans = await DatabaseService.instance.getLoans(
+      includeArchived: true,
+    );
     final installments = await DatabaseService.instance.getAllInstallments();
     final map = <String, Object?>{
       'app': 'vaam',
@@ -76,9 +81,14 @@ class BackupService {
       throw const FormatException('فایل انتخاب‌شده یک JSON معتبر نیست.');
     }
 
+    final version = decoded is Map<String, dynamic>
+        ? decoded['backupVersion']
+        : null;
     if (decoded is! Map<String, dynamic> ||
         decoded['app'] != 'vaam' ||
-        decoded['backupVersion'] != _backupVersion) {
+        version is! int ||
+        version < _minSupportedBackupVersion ||
+        version > _backupVersion) {
       throw const FormatException('این فایل یک پشتیبان معتبر برنامه نیست.');
     }
 

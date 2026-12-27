@@ -382,6 +382,68 @@ void main() {
     expect(second.notifyDayLabel, 'یک روز قبل');
   });
 
+  testWidgets('archived loans page shows count, search and restore', (
+    tester,
+  ) async {
+    final archivedId = await DatabaseService.instance.createLoan(
+      Loan(
+        name: 'وام آرشیوی تست',
+        bank: 'بانک آرشیو',
+        startYear: 1410,
+        startMonth: 6,
+        startDay: 10,
+        installmentCount: 1,
+        totalAmount: 15000000,
+      ),
+    );
+    await DatabaseService.instance.setLoanArchived(archivedId, true);
+
+    await pumpApp(tester);
+
+    // رفتن به صفحه وام‌ها و سپس آرشیو
+    await tester.tap(find.byIcon(Icons.account_balance_outlined));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.archive_outlined));
+    await tester.pumpAndSettle();
+
+    expect(find.text('آرشیو'), findsOneWidget);
+    expect(find.text('۱ وام آرشیوشده'), findsOneWidget);
+    expect(find.text('وام آرشیوی تست'), findsOneWidget);
+
+    // جستجو در آرشیو
+    await tester.tap(find.byIcon(Icons.search));
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), 'آرشیو');
+    await tester.pumpAndSettle();
+    expect(find.text('۱ وام آرشیوشده'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'ناموجود');
+    await tester.pumpAndSettle();
+    expect(find.text('۰ وام آرشیوشده'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'آرشیوی');
+    await tester.pumpAndSettle();
+
+    // مشاهده جزئیات وام آرشیوی (فقط خواندنی)
+    await tester.tap(find.text('وام آرشیوی تست'));
+    await tester.pumpAndSettle();
+    expect(find.text('مبلغ وام'), findsOneWidget);
+    expect(find.text('آرشیوشده'), findsOneWidget);
+    final checkbox = tester.widget<CheckboxListTile>(
+      find.byType(CheckboxListTile),
+    );
+    expect(checkbox.onChanged, isNull);
+
+    // بازگرداندن به حالت عادی
+    await tester.tap(find.byIcon(Icons.unarchive_outlined));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('بازگرداندن'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('۰ وام آرشیوشده'), findsOneWidget);
+    expect(find.text('هنوز وامی در آرشیو وجود ندارد'), findsOneWidget);
+
+    await DatabaseService.instance.deleteLoan(archivedId);
+  });
+
   testWidgets('settings page has no global notification time field', (
     tester,
   ) async {

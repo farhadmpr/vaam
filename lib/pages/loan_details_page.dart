@@ -57,6 +57,72 @@ class _LoanDetailsPageState extends State<LoanDetailsPage> {
     if (saved == true) await _refresh();
   }
 
+  Future<void> _archive() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('آرشیو وام'),
+        content: Text(
+          'وام «${_loan!.name}» به آرشیو منتقل شود؟ '
+          'در این حالت از لیست وام‌ها، اقساط، آمار و یادآوری‌ها حذف می‌شود.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('انصراف'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('آرشیو'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await DatabaseService.instance.setLoanArchived(widget.loanId, true);
+    await NotificationService.instance.rescheduleAll();
+    if (!mounted) return;
+    Navigator.of(context).pop();
+  }
+
+  Future<void> _restore() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('بازگشت به حالت عادی'),
+        content: Text(
+          'وام «${_loan!.name}» از آرشیو به حالت عادی برگردد؟',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('انصراف'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('بازگرداندن'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await DatabaseService.instance.setLoanArchived(widget.loanId, false);
+    } on StateError catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(error.message),
+          backgroundColor: Theme.of(context).colorScheme.error,
+        ),
+      );
+      return;
+    }
+    await NotificationService.instance.rescheduleAll();
+    if (!mounted) return;
+    Navigator.of(context).pop();
+  }
+
   Future<void> _delete() async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -104,11 +170,24 @@ class _LoanDetailsPageState extends State<LoanDetailsPage> {
       appBar: AppBar(
         title: Text(loan.name),
         actions: [
-          IconButton(
-            tooltip: 'ویرایش',
-            icon: const Icon(Icons.edit_outlined),
-            onPressed: _edit,
-          ),
+          if (loan.isArchived)
+            IconButton(
+              tooltip: 'بازگشت به حالت عادی',
+              icon: const Icon(Icons.unarchive_outlined),
+              onPressed: _restore,
+            )
+          else ...[
+            IconButton(
+              tooltip: 'ویرایش',
+              icon: const Icon(Icons.edit_outlined),
+              onPressed: _edit,
+            ),
+            IconButton(
+              tooltip: 'آرشیو',
+              icon: const Icon(Icons.archive_outlined),
+              onPressed: _archive,
+            ),
+          ],
           IconButton(
             tooltip: 'حذف',
             icon: const Icon(Icons.delete_outline),
@@ -148,6 +227,7 @@ class _LoanDetailsPageState extends State<LoanDetailsPage> {
               ],
             ),
             const Divider(height: 24),
+            if (loan.isArchived) _infoRow('وضعیت', 'آرشیوشده'),
             _infoRow('تاریخ شروع اقساط', JalaliUtils.formatJalali(loan.startJalali)),
             _infoRow('دوره تکرار', loan.repeatLabel),
             _infoRow(
@@ -160,6 +240,11 @@ class _LoanDetailsPageState extends State<LoanDetailsPage> {
               'تعداد اقساط',
               '${JalaliUtils.toPersianDigits('${loan.installmentCount}')} قسط',
             ),
+            if (loan.totalAmount != null)
+              _infoRow(
+                'مبلغ وام',
+                '${JalaliUtils.formatAmount(loan.totalAmount!)} تومان',
+              ),
             if (loan.amount != null)
               _infoRow(
                 'مبلغ هر قسط',
@@ -232,10 +317,13 @@ class _LoanDetailsPageState extends State<LoanDetailsPage> {
       subtitle.write(' • ${JalaliUtils.remainingLabel(days)}');
     }
 
+    final archived = _loan?.isArchived ?? false;
     return Card(
       child: CheckboxListTile(
         value: paid,
-        onChanged: (value) => _togglePaid(installment, value ?? false),
+        onChanged: archived
+            ? null
+            : (value) => _togglePaid(installment, value ?? false),
         controlAffinity: ListTileControlAffinity.leading,
         title: Text(
           'قسط ${JalaliUtils.toPersianDigits('${installment.number}')}',

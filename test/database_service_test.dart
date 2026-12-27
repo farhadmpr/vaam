@@ -339,6 +339,9 @@ void main() {
       // واحد حذف‌شده «ساعت» به «روز» تبدیل می‌شود
       expect(loan.repeatUnit, RepeatUnit.day);
       expect(loan.repeatLabel, 'هر ۸ روز');
+      // ستون‌های نسخه ۵: مبلغ وام خالی و وام در حالت عادی است
+      expect(loan.totalAmount, isNull);
+      expect(loan.isArchived, isFalse);
     } finally {
       // پاک‌سازی و بازگشت به دیتابیس درون‌حافظه‌ای برای تست‌های بعدی
       await DatabaseService.instance.resetForTest();
@@ -480,6 +483,74 @@ void main() {
     final overdue = await DatabaseService.instance.countOverdue();
     expect(overdue, greaterThanOrEqualTo(3));
     await DatabaseService.instance.deleteLoan(id);
+  });
+
+  test('total loan amount is stored optionally', () async {
+    final id = await DatabaseService.instance.createLoan(
+      _loan('وام با مبلغ کل').copyWith(totalAmount: 25000000),
+    );
+    final loan = await DatabaseService.instance.getLoan(id);
+    expect(loan!.totalAmount, 25000000);
+    expect(loan.amount, isNull);
+
+    await DatabaseService.instance.updateLoan(
+      loan.copyWith(clearTotalAmount: true),
+    );
+    expect((await DatabaseService.instance.getLoan(id))!.totalAmount, isNull);
+
+    await DatabaseService.instance.deleteLoan(id);
+  });
+
+  test('archived loans are separated from active lists', () async {
+    final id = await DatabaseService.instance.createLoan(
+      _loan('وام آرشیوی', count: 2),
+    );
+    final installments = await DatabaseService.instance.getInstallments(id);
+    await DatabaseService.instance.setInstallmentPaid(installments[0].id!, true);
+
+    await DatabaseService.instance.setLoanArchived(id, true);
+
+    expect(await DatabaseService.instance.getLoans(), isEmpty);
+    expect(await DatabaseService.instance.getArchivedLoans(), hasLength(1));
+    expect(await DatabaseService.instance.getUnpaidInstallments(), isEmpty);
+    expect(await DatabaseService.instance.getPaidInstallments(), isEmpty);
+    // اقساط وام آرشیوی همچنان برای مشاهده در دسترس‌اند
+    expect(await DatabaseService.instance.getInstallments(id), hasLength(2));
+
+    await DatabaseService.instance.setLoanArchived(id, false);
+    expect(await DatabaseService.instance.getArchivedLoans(), isEmpty);
+    expect(await DatabaseService.instance.getLoans(), hasLength(1));
+    expect(await DatabaseService.instance.getPaidInstallments(), hasLength(1));
+
+    await DatabaseService.instance.deleteLoan(id);
+  });
+
+  test('archived loan name can be reused but active names stay unique', () async {
+    final archivedId = await DatabaseService.instance.createLoan(
+      _loan('وام هم‌نام'),
+    );
+    await DatabaseService.instance.setLoanArchived(archivedId, true);
+
+    // نام وام آرشیوی برای وام فعال جدید رزرو نیست
+    final activeId = await DatabaseService.instance.createLoan(
+      _loan('وام هم‌نام'),
+    );
+    expect(activeId, isNot(archivedId));
+    // یکتایی بین دو وام فعال همچنان برقرار است
+    await expectLater(
+      DatabaseService.instance.createLoan(_loan('وام هم‌نام')),
+      throwsA(isA<Exception>()),
+    );
+    // بازگرداندن وام آرشیوی وقتی وام فعال هم‌نام وجود دارد مجاز نیست
+    await expectLater(
+      DatabaseService.instance.setLoanArchived(archivedId, false),
+      throwsStateError,
+    );
+
+    await DatabaseService.instance.deleteLoan(activeId);
+    await DatabaseService.instance.setLoanArchived(archivedId, false);
+    expect(await DatabaseService.instance.getArchivedLoans(), isEmpty);
+    await DatabaseService.instance.deleteLoan(archivedId);
   });
 
   test('getLoanProgress reports paid and total per loan', () async {

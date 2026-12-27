@@ -97,4 +97,22 @@ void main() {
     expect(stats.upcomingCount, 1);
     expect(stats.upcomingAmount, 1000000);
   });
+
+  test('archived loans are excluded from statistics', () async {
+    final activeId = await _createLoan(name: 'وام فعال', amount: 1000000);
+    final archivedId = await _createLoan(name: 'وام آرشیوی', amount: 2000000);
+    await DatabaseService.instance.setLoanArchived(archivedId, true);
+
+    final stats = await StatisticsService.instance.getStatistics(
+      StatsRange.all,
+    );
+
+    expect(stats.totalInstallments, 3);
+    expect(stats.activeLoansCount, 1);
+    expect(stats.unpaidAmount, 3000000);
+    expect(stats.bankStats.single.loanCount, 1);
+
+    await DatabaseService.instance.deleteLoan(activeId);
+    await DatabaseService.instance.deleteLoan(archivedId);
+  });
 }

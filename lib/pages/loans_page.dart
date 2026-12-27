@@ -4,6 +4,7 @@ import '../models/loan.dart';
 import '../services/database_service.dart';
 import '../services/notification_service.dart';
 import '../utils/jalali_utils.dart';
+import 'archived_loans_page.dart';
 import 'loan_details_page.dart';
 import 'loan_form_page.dart';
 
@@ -103,6 +104,40 @@ class _LoansPageState extends State<LoansPage> {
     await _refresh();
   }
 
+  Future<void> _openArchive() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => const ArchivedLoansPage()),
+    );
+    await _refresh();
+  }
+
+  Future<void> _archiveLoan(Loan loan) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('آرشیو وام'),
+        content: Text(
+          'وام «${loan.name}» به آرشیو منتقل شود؟ '
+          'در این حالت از لیست وام‌ها، اقساط، آمار و یادآوری‌ها حذف می‌شود.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('انصراف'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('آرشیو'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await DatabaseService.instance.setLoanArchived(loan.id!, true);
+    await NotificationService.instance.rescheduleAll();
+    await _refresh();
+  }
+
   Future<void> _deleteLoan(Loan loan) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -160,12 +195,18 @@ class _LoansPageState extends State<LoansPage> {
                 setState(() => _searchVisible = false);
               },
             )
-          else
+          else ...[
             IconButton(
               tooltip: 'جستجو',
               icon: const Icon(Icons.search),
               onPressed: () => setState(() => _searchVisible = true),
             ),
+            IconButton(
+              tooltip: 'آرشیو',
+              icon: const Icon(Icons.archive_outlined),
+              onPressed: _openArchive,
+            ),
+          ],
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
@@ -357,6 +398,8 @@ class _LoansPageState extends State<LoansPage> {
           onSelected: (value) {
             if (value == 'edit') {
               _openForm(loan);
+            } else if (value == 'archive') {
+              _archiveLoan(loan);
             } else if (value == 'delete') {
               _deleteLoan(loan);
             }
@@ -369,6 +412,15 @@ class _LoansPageState extends State<LoansPage> {
                 contentPadding: EdgeInsets.zero,
                 leading: Icon(Icons.edit_outlined),
                 title: Text('ویرایش'),
+              ),
+            ),
+            PopupMenuItem(
+              value: 'archive',
+              child: ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.archive_outlined),
+                title: Text('آرشیو'),
               ),
             ),
             PopupMenuItem(

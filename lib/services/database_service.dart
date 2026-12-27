@@ -27,7 +27,7 @@ class DatabaseService {
   static final DatabaseService instance = DatabaseService._();
 
   static const String _dbName = 'vaam.db';
-  static const int _dbVersion = 4;
+  static const int _dbVersion = 5;
 
   Database? _db;
 
@@ -77,7 +77,7 @@ class DatabaseService {
         await db.execute('''
           CREATE TABLE loans (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL,
             bank TEXT NOT NULL,
             start_year INTEGER NOT NULL,
             start_month INTEGER NOT NULL,
@@ -86,14 +86,20 @@ class DatabaseService {
             repeat_count INTEGER NOT NULL DEFAULT 1,
             repeat_unit TEXT NOT NULL DEFAULT 'month',
             amount REAL,
+            total_amount REAL,
             description TEXT,
             notify_enabled INTEGER NOT NULL DEFAULT 1,
             notify_hour INTEGER NOT NULL DEFAULT 9,
             notify_minute INTEGER NOT NULL DEFAULT 0,
             notify_days_before INTEGER NOT NULL DEFAULT 0,
+            is_archived INTEGER NOT NULL DEFAULT 0,
             created_at TEXT NOT NULL
           )
         ''');
+        await db.execute(
+          'CREATE UNIQUE INDEX idx_loans_active_name '
+          'ON loans(LOWER(TRIM(name))) WHERE is_archived = 0',
+        );
         await db.execute('''
           CREATE TABLE installments (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -146,6 +152,54 @@ class DatabaseService {
       await db.execute(
         'ALTER TABLE loans ADD COLUMN notify_days_before '
         'INTEGER NOT NULL DEFAULT 0',
+      );
+    }
+    if (oldVersion < 5) {
+      // افزودن مبلغ کل وام، وضعیت آرشیو و اجازه نام تکراری بین وام‌های
+      // آرشیوی و فعال. چون SQLite حذف قید UNIQUE ستون name را پشتیبانی
+      // نمی‌کند، جدول loans بازسازی می‌شود و یکتایی فقط برای وام‌های فعال
+      // با یک ایندکس جزئی اعمال می‌گردد.
+      await db.execute('''
+        CREATE TABLE loans_new (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL,
+          bank TEXT NOT NULL,
+          start_year INTEGER NOT NULL,
+          start_month INTEGER NOT NULL,
+          start_day INTEGER NOT NULL,
+          installment_count INTEGER NOT NULL,
+          repeat_count INTEGER NOT NULL DEFAULT 1,
+          repeat_unit TEXT NOT NULL DEFAULT 'month',
+          amount REAL,
+          total_amount REAL,
+          description TEXT,
+          notify_enabled INTEGER NOT NULL DEFAULT 1,
+          notify_hour INTEGER NOT NULL DEFAULT 9,
+          notify_minute INTEGER NOT NULL DEFAULT 0,
+          notify_days_before INTEGER NOT NULL DEFAULT 0,
+          is_archived INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL
+        )
+      ''');
+      await db.execute('''
+        INSERT INTO loans_new (
+          id, name, bank, start_year, start_month, start_day,
+          installment_count, repeat_count, repeat_unit, amount,
+          total_amount, description, notify_enabled, notify_hour,
+          notify_minute, notify_days_before, is_archived, created_at
+        )
+        SELECT
+          id, name, bank, start_year, start_month, start_day,
+          installment_count, repeat_count, repeat_unit, amount,
+          NULL, description, notify_enabled, notify_hour,
+          notify_minute, notify_days_before, 0, created_at
+        FROM loans
+      ''');
+      await db.execute('DROP TABLE loans');
+      await db.execute('ALTER TABLE loans_new RENAME TO loans');
+      await db.execute(
+        'CREATE UNIQUE INDEX idx_loans_active_name '
+        'ON loans(LOWER(TRIM(name))) WHERE is_archived = 0',
       );
     }
   }
@@ -202,11 +256,53 @@ class DatabaseService {
 
   // ---------- وام‌ها ----------
 
-  /// لیست همه وام‌ها مرتب بر اساس نام
-  Future<List<Loan>> getLoans() async {
+  /// لیست وام‌ها مرتب بر اساس نام (به‌طور پیش‌فرض فقط وام‌های آرشیونشده)
+  Future<List<Loan>> getLoans({bool includeArchived = false}) async {
     final db = await database;
-    final rows = await db.query('loans', orderBy: 'name COLLATE NOCASE');
+    final rows = await db.query(
+      'loans',
+      where: includeArchived ? null : 'is_archived = 0',
+      orderBy: 'name COLLATE NOCASE',
+    );
     return [for (final row in rows) Loan.fromMap(row)];
+  }
+
+  /// لیست وام‌های موجود در آرشیو مرتب بر اساس نام
+  Future<List<Loan>> getArchivedLoans() async {
+    final db = await database;
+    final rows = await db.query(
+      'loans',
+      where: 'is_archived = 1',
+      orderBy: 'name COLLATE NOCASE',
+    );
+    return [for (final row in rows) Loan.fromMap(row)];
+  }
+
+  /// انتقال وام به آرشیو یا بازگرداندن آن به حالت عادی
+  Future<void> setLoanArchived(int loanId, bool archived) async {
+    final db = await database;
+    if (!archived) {
+      // اگر وام فعال دیگری با همین نام وجود داشته باشد، بازگرداندن وام
+      // باعث نقض یکتایی نام وام‌های فعال می‌شود
+      final conflict = await db.rawQuery(
+        'SELECT id FROM loans '
+        'WHERE is_archived = 0 AND id != ? AND LOWER(TRIM(name)) = '
+        '(SELECT LOWER(TRIM(name)) FROM loans WHERE id = ?) '
+        'LIMIT 1',
+        [loanId, loanId],
+      );
+      if (conflict.isNotEmpty) {
+        throw StateError(
+          'وام فعال دیگری با نام همین وام وجود دارد؛ ابتدا نام آن را تغییر دهید',
+        );
+      }
+    }
+    await db.update(
+      'loans',
+      {'is_archived': archived ? 1 : 0},
+      where: 'id = ?',
+      whereArgs: [loanId],
+    );
   }
 
   Future<Loan?> getLoan(int id) async {
@@ -220,11 +316,12 @@ class DatabaseService {
     return rows.isEmpty ? null : Loan.fromMap(rows.first);
   }
 
-  /// جستجوی وام بر اساس نام (بدون حساسیت به فاصله و حروف بزرگ/کوچک)
+  /// جستجوی وام فعال بر اساس نام (بدون حساسیت به فاصله و حروف بزرگ/کوچک)
   Future<Loan?> getLoanByName(String name) async {
     final db = await database;
     final rows = await db.rawQuery(
-      'SELECT * FROM loans WHERE LOWER(TRIM(name)) = LOWER(?) LIMIT 1',
+      'SELECT * FROM loans '
+      'WHERE LOWER(TRIM(name)) = LOWER(?) AND is_archived = 0 LIMIT 1',
       [name.trim()],
     );
     return rows.isEmpty ? null : Loan.fromMap(rows.first);
@@ -375,8 +472,9 @@ class DatabaseService {
     );
     if (rows.isEmpty) return [];
 
+    // وام‌های آرشیوشده در بخش‌های عادی (از جمله یادآوری‌ها) نمایش داده نمی‌شوند
     final loans = <int, Loan>{
-      for (final row in await db.query('loans'))
+      for (final row in await db.query('loans', where: 'is_archived = 0'))
         row['id'] as int: Loan.fromMap(row),
     };
 
@@ -406,7 +504,7 @@ class DatabaseService {
     if (rows.isEmpty) return [];
 
     final loans = <int, Loan>{
-      for (final row in await db.query('loans'))
+      for (final row in await db.query('loans', where: 'is_archived = 0'))
         row['id'] as int: Loan.fromMap(row),
     };
 
@@ -427,7 +525,9 @@ class DatabaseService {
     final db = await database;
     final today = JalaliUtils.toIsoDate(DateTime.now());
     final rows = await db.rawQuery(
-      'SELECT COUNT(*) AS c FROM installments WHERE is_paid = 0 AND due_date < ?',
+      'SELECT COUNT(*) AS c FROM installments i '
+      'INNER JOIN loans l ON l.id = i.loan_id '
+      'WHERE i.is_paid = 0 AND i.due_date < ? AND l.is_archived = 0',
       [today],
     );
     return (rows.first['c'] as int?) ?? 0;

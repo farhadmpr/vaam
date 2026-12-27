@@ -52,7 +52,8 @@ class StatisticsService {
       'SELECT i.loan_id, i.is_paid, i.due_date, i.paid_at, '
       'l.bank AS bank, l.amount AS amount '
       'FROM installments i '
-      'LEFT JOIN loans l ON l.id = i.loan_id',
+      'LEFT JOIN loans l ON l.id = i.loan_id '
+      'WHERE l.is_archived = 0',
     );
     return _calculate(
       rows.map(_InstallmentRow.fromMap).toList(growable: false),
